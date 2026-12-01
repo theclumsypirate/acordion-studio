@@ -716,7 +716,9 @@ void MainWindow::bassClicked(int id) {
     const QString root = m_bassRoots[id];
     setActiveBassIds({id});
     m_audio.bassNoteOn(kind, root);
-    QTimer::singleShot(500, this, [this, kind, root]() {
+    const int gate = m_gate;
+    QTimer::singleShot(500, this, [this, kind, root, gate]() {
+        if (gate != m_gate) return;   // Stop already silenced this note
         m_audio.bassNoteOff(kind, root);
         setActiveBassIds({});
     });
@@ -746,6 +748,10 @@ void MainWindow::fireLeftHand(const Theory::LeftHandHit &hit, int gate, int hold
 }
 
 void MainWindow::tick() {
+    // A timeout that was already queued when Stop was pressed still arrives
+    // after QTimer::stop(), so without this check it would start one more beat
+    // and sound a note after the performance ended.
+    if (!m_timer.isActive()) return;
     if (m_step >= m_song.size()) { stop(); return; }
     const Theory::SongEvent &e = m_song[m_step];
     const int gate = m_gate;
