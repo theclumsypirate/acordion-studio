@@ -460,7 +460,7 @@ void AudioEngine::process(float *out, int frames, int sampleRate) {
 
 bool AudioEngine::renderSong(const QVector<Theory::SongEvent> &song, int bpm,
                              const QString &wavPath, double tailSeconds,
-                             Theory::BassStyle style) {
+                             Theory::BassStyle style, std::atomic<bool> *cancel) {
     if (m_initializing || !m_synth || !m_api) return false;
     // The live stream pulls audio on its own thread; stop it while rendering so
     // the exported file cannot capture live notes and one thread touches the
@@ -554,6 +554,11 @@ bool AudioEngine::renderSong(const QVector<Theory::SongEvent> &song, int bpm,
     QByteArray pcm;
     int next = 0;
     for (long long done = 0; done < total; done += block) {
+        if (cancel && cancel->load()) {
+            f.close();
+            f.remove();
+            return false;
+        }
         int n = (int)std::min<long long>(block, total - done);
         while (next < events.size() && events[next].frame <= done) {
             const SchedEvent &ev = events[next++];

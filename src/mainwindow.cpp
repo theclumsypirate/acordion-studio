@@ -25,6 +25,7 @@
 #include <QFile>
 #include <QLockFile>
 #include <QStandardPaths>
+#include <QThread>
 #include <algorithm>
 
 #ifndef ASSET_DIR
@@ -1065,12 +1066,6 @@ bool MainWindow::exportToFile(const QString &out) {
     if (m_song.isEmpty())
         m_song = Theory::parseSong(m_melody->toPlainText(), m_bassLine->toPlainText(), bpm);
     const double duration = m_song.isEmpty() ? 8.0 : m_song.size() * beatSec;
-    m_audio.allOff();
-    if (!m_audio.renderSong(m_song, bpm, tmp.path() + "/audio.wav", 2.0, m_bassStyle)) {
-        setStatus("Audio render failed", QColor(0xF5A524));
-        return false;
-    }
-
     // ---- fluent progress sheet -------------------------------------------
     QDialog dlg(this);
     dlg.setWindowTitle("Exporting video");
@@ -1123,11 +1118,54 @@ bool MainWindow::exportToFile(const QString &out) {
     cv->addWidget(bar);
     cv->addLayout(foot);
 
-    bool cancelled = false;
-    QObject::connect(cancel, &QAbstractButton::clicked, &dlg, [&cancelled]() { cancelled = true; });
+    std::atomic<bool> cancelled{false};
+    auto requestCancel = [&cancelled, cancel]() {
+        if (cancelled) return;
+        cancelled = true;
+        cancel->setText("Cancelling...");
+        cancel->setEnabled(false);
+    };
+    QObject::connect(cancel, &QAbstractButton::clicked, &dlg, requestCancel);
+    QShortcut *escape = new QShortcut(QKeySequence(Qt::Key_Escape), &dlg);
+    QObject::connect(escape, &QShortcut::activated, &dlg, requestCancel);
+    bar->setRange(0, 0);   // busy while the audio is rendered offline
+    detail->setText("Preparing audio");
     dlg.show();
     dlg.move(frameGeometry().center() - QPoint(dlg.width() / 2, dlg.height() / 2));
+    dlg.raise();
+    dlg.activateWindow();
     QApplication::processEvents();
+
+    // ---- offline audio ----------------------------------------------------
+    // Its own thread, so the sheet keeps painting and Cancel stays live while
+    // the synth renders the whole song.
+    m_audio.allOff();
+    std::atomic<bool> audioDone{false};
+    bool audioOk = false;
+    std::thread audioThread([this, &audioDone, &cancelled, &audioOk, bpm, &tmp]() {
+        audioOk = m_audio.renderSong(m_song, bpm, tmp.path() + "/audio.wav", 2.0,
+                                     m_bassStyle, &cancelled);
+        audioDone = true;
+    });
+    while (!audioDone) {
+        QApplication::processEvents(QEventLoop::AllEvents);
+        QThread::msleep(2);
+    }
+    audioThread.join();
+    if (cancelled) {
+        m_audio.allOff();   // the partial render may leave notes sounding
+        dlg.close();
+        setStatus("Export cancelled", QColor(0xF5A524));
+        return false;
+    }
+    if (!audioOk) {
+        dlg.close();
+        setStatus("Audio render failed", QColor(0xF5A524));
+        return false;
+    }
+    bar->setRange(0, 1000);
+    bar->setValue(0);
+    detail->setText(QFileInfo(out).fileName());
 
     // ---- frames + encoder -------------------------------------------------
     const int fps = 30;
@@ -1236,7 +1274,7 @@ bool MainWindow::exportToFile(const QString &out) {
         // libx264 is slower than the renderer, so wait for it to drain: an
         // unbounded queue of raw frames is what ate the RAM before.
         int stalls = 0;
-        while (!writeFailed && ffmpeg.bytesToWrite() > 4 * 1024 * 1024
+        while (!writeFailed && !cancelled && ffmpeg.bytesToWrite() > 4 * 1024 * 1024
                && ffmpeg.state() == QProcess::Running) {
             // Never hang forever if the encoder stops consuming frames.
             if (!ffmpeg.waitForBytesWritten(1000) && ++stalls > 60) { writeFailed = true; break; }

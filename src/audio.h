@@ -62,9 +62,12 @@ public:
     void bassChordOn(const QStringList &notes, float velocity = 0.8f);
     void allOff();
     void process(float *out, int frames, int sampleRate);
+    // Renders the song offline; when *cancel becomes true the loop stops,
+    // the partial WAV is removed and false comes back.
     bool renderSong(const QVector<Theory::SongEvent> &song, int bpm,
                     const QString &wavPath, double tailSeconds = 2.0,
-                    Theory::BassStyle style = Theory::BassStyle::Stradella);
+                    Theory::BassStyle style = Theory::BassStyle::Stradella,
+                    std::atomic<bool> *cancel = nullptr);
 
 private:
     void releaseAudio();

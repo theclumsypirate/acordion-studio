@@ -8,6 +8,8 @@ SoundFont, then both are muxed by FFmpeg.
 * **WebM** - VP9 video and Opus audio.
 * The picture is always 1600x900 at 30 fps, the resolution the artwork was
   drawn for, whatever the window size is.
+* A progress card shows the audio render and then the frames. **Cancel** (or
+  `Esc`) stops either stage, kills the encoder and deletes the partial file.
 
 ## Requirements
 
