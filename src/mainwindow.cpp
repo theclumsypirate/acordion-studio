@@ -9,14 +9,10 @@
 #include <QFileDialog>
 #include <QComboBox>
 #include <QSignalBlocker>
-#include <QLineEdit>
-#include <QListWidget>
-#include <QDialogButtonBox>
 #include <QFileInfo>
 #include <QProcess>
 #include <QDir>
 #include <QTemporaryDir>
-#include <QElapsedTimer>
 #include <QStackedWidget>
 #include <QSettings>
 #include <QShortcut>
@@ -63,41 +59,11 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
     m_renderer->setBassHighlight(QColor(settings.value("appearance/bassHighlight", "#FFB048").toString()));
     const bool modelOk = m_renderer->loadModel(QString(ASSET_DIR) + "/accordion_front.png", &modelError);
 
-    QString audioError;
-    m_soundKey = settings.value("audio/sound", "stradella").toString();
-    bool audioOk = startAudio(&audioError);
-    if (audioOk) {
-        // The presets from the last run, or the pair behind "audio/sound" when
-        // this is the first start or an SF3 has gone missing.
-        const bool ms = m_soundKey == "msbasic";
-        for (bool melody : {true, false}) {
-            const QString saved = settings.value(melody ? "audio/melodyPreset"
-                                                        : "audio/bassPreset").toString();
-            const QStringList parts = saved.split(':');
-            SoundPreset preset;
-            preset.font = ms ? 1 : 0;
-            preset.bank = 0;
-            preset.program = melody ? (ms ? 21 : 1) : (ms ? 21 : 0);
-            if (parts.size() == 3) {
-                preset.font = parts[0].toInt();
-                preset.bank = parts[1].toInt();
-                preset.program = parts[2].toInt();
-            }
-            if (!applyPreset(melody, preset)) {
-                // A preset from a SoundFont that is no longer there: default.
-                preset.font = 0;
-                preset.bank = 0;
-                preset.program = melody ? 1 : 0;
-                applyPreset(melody, preset);
-            }
-        }
-        m_audio.startLive();
-    } else {
-        // A missing optional SF3 must never leave the app silent.
-        m_soundKey = "stradella";
-        audioOk = startAudio(&audioError);
-        if (audioOk) m_audio.startLive();
-    }
+    m_soundKey = settings.value("audio/sound", "msbasic").toString();
+    // The SF3 needs a few seconds to load, so it happens on a helper thread
+    // while the window is already on screen; finishAudioLoad() applies the
+    // saved presets as soon as the synth is ready.
+    startAudioAsync();
 
     Fluent::Mica *root = new Fluent::Mica(this);
     setCentralWidget(root);
@@ -134,8 +100,8 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
     showPage(0);
     if (!modelOk)
         setStatus("Model: " + modelError, QColor(0xF5A524));
-    else if (!audioOk)
-        setStatus("Audio: " + audioError, QColor(0xF5A524));
+    else if (m_audioLoading)
+        setStatus("Loading sounds\u2026");
     else
         setStatus(QString("Ready \u00b7 %1").arg(m_audio.soundFontName()));
 }
@@ -443,7 +409,7 @@ QWidget *MainWindow::buildSettingsPage() {
     sndv->setSpacing(6);
     QLabel *sndTitle = new QLabel("Sound presets", sound);
     sndTitle->setObjectName("h2");
-    QLabel *sndSub = new QLabel("Choose the samples for each hand: every preset from the loaded SoundFonts is listed.", sound);
+    QLabel *sndSub = new QLabel("Two fixed accordion sounds for the melody hand.", sound);
     sndSub->setObjectName("sub");
     sndv->addWidget(sndTitle);
     sndv->addWidget(sndSub);
@@ -451,29 +417,20 @@ QWidget *MainWindow::buildSettingsPage() {
     QGridLayout *sndGrid = new QGridLayout;
     sndGrid->setHorizontalSpacing(12);
     sndGrid->setVerticalSpacing(10);
-    QLabel *melodyField = new QLabel("Melody", sound);
-    melodyField->setObjectName("field");
-    melodyField->setFixedWidth(72);
-    QLabel *bassField = new QLabel("Bass", sound);
-    bassField->setObjectName("field");
-    bassField->setFixedWidth(72);
-    m_melodyPresetButton = new Fluent::PushButton("Choose a preset", Fluent::PushButton::Subtle, sound);
-    m_bassPresetButton = new Fluent::PushButton("Choose a preset", Fluent::PushButton::Subtle, sound);
-    for (Fluent::PushButton *button : {m_melodyPresetButton, m_bassPresetButton}) {
-        // Fixed width keeps the two rows aligned; long names are elided.
-        button->setFixedWidth(300);
+    m_melodyPresetButton = new Fluent::PushButton("Accordion MS", Fluent::PushButton::Subtle, sound);
+    m_stradellaButton = new Fluent::PushButton("Stradella", Fluent::PushButton::Subtle, sound);
+    for (Fluent::PushButton *button : {m_melodyPresetButton, m_stradellaButton}) {
+        button->setFixedWidth(196);
         button->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
     }
-    connect(m_melodyPresetButton, &QAbstractButton::clicked, this, [this]() { choosePreset(true); });
-    connect(m_bassPresetButton, &QAbstractButton::clicked, this, [this]() { choosePreset(false); });
-    sndGrid->addWidget(melodyField, 0, 0);
-    sndGrid->addWidget(m_melodyPresetButton, 0, 1);
-    sndGrid->addWidget(bassField, 1, 0);
-    sndGrid->addWidget(m_bassPresetButton, 1, 1);
+    connect(m_melodyPresetButton, &QAbstractButton::clicked, this, [this]() { useAccordion("msbasic"); });
+    connect(m_stradellaButton, &QAbstractButton::clicked, this, [this]() { useAccordion("stradella"); });
+    sndGrid->addWidget(m_melodyPresetButton, 0, 0);
+    sndGrid->addWidget(m_stradellaButton, 0, 1);
     sndGrid->setColumnStretch(2, 1);
     sndv->addLayout(sndGrid);
     sndv->addSpacing(4);
-    QLabel *sndHint = new QLabel("A searchable list opens for each hand.", sound);
+    QLabel *sndHint = new QLabel("The left hand always keeps the Stradella bass rows.", sound);
     sndHint->setObjectName("sub");
     sndv->addWidget(sndHint);
     sndv->addSpacing(6);
@@ -672,7 +629,10 @@ QSet<int> MainWindow::bassIdsForLabels(const QSet<QString> &labels) const {
     return ids;
 }
 
-MainWindow::~MainWindow() { m_audio.stopLive(); }
+MainWindow::~MainWindow() {
+    if (m_audioLoader.joinable()) m_audioLoader.join();
+    m_audio.stopLive();
+}
 
 void MainWindow::keyPressEvent(QKeyEvent *e) {
     static const QString lower = "zsxdcvgbhnjm";
@@ -741,6 +701,10 @@ void MainWindow::bassClicked(int id) {
 }
 
 void MainWindow::play() {
+    if (m_audioLoading) {
+        setStatus("Loading sounds\u2026");
+        return;
+    }
     stop();
     m_song = Theory::parseSong(m_melody->toPlainText(), m_bassLine->toPlainText());
     m_step = 0;
@@ -803,6 +767,10 @@ void MainWindow::tick() {
 
 void MainWindow::exportVideo() {
     if (m_exporting) return;
+    if (m_audioLoading) {
+        setStatus("Loading sounds\u2026");
+        return;
+    }
     QString out = QFileDialog::getSaveFileName(this, "Export video", "accordion.mp4",
                                                "MP4 video (*.mp4);;WebM video (*.webm)");
     if (out.isEmpty()) return;
@@ -828,6 +796,76 @@ bool MainWindow::startAudio(QString *error) {
     return true;
 }
 
+// The SF3 needs a few seconds to load, so it is read on a helper thread while
+// the window is already up.  finishAudioLoad() runs back on the GUI thread and
+// only then applies the presets and starts the stream.
+void MainWindow::startAudioAsync() {
+    m_audioLoading = true;
+    const QString stradella = QString(ASSET_DIR) + "/stradella_extended.sf2";
+    const QString msBasic = QString(ASSET_DIR) + "/MS Basic.sf3";
+    m_audioLoader = std::thread([this, stradella, msBasic]() {
+        QString error;
+        const bool ok = m_audio.init(stradella, msBasic, &error);
+        QMetaObject::invokeMethod(this, [this, ok, error]() {
+            finishAudioLoad(ok, error);
+        }, Qt::QueuedConnection);
+    });
+}
+
+void MainWindow::waitForAudio() {
+    if (m_audioLoader.joinable()) m_audioLoader.join();
+    QCoreApplication::processEvents();
+}
+
+void MainWindow::finishAudioLoad(bool ok, const QString &error) {
+    m_audioLoading = false;
+    if (ok) {
+        m_presets = m_audio.presets();
+        restoreSavedPresets();
+        m_audio.startLive();
+        setStatus(QString("Ready \u00b7 %1").arg(m_audio.soundFontName()));
+    } else {
+        // A missing optional SF3 must never leave the app silent.
+        m_soundKey = "stradella";
+        QString retryError = error;
+        if (startAudio(&retryError)) {
+            m_audio.startLive();
+            setStatus(QString("Ready \u00b7 %1").arg(m_audio.soundFontName()));
+        } else {
+            setStatus("Audio: " + retryError, QColor(0xF5A524));
+        }
+    }
+    updateSoundPresets();
+    updateSessionInfo();
+}
+
+// The saved sound is one of the two fixed accordions; the left hand always
+// keeps the Stradella bass rows.
+void MainWindow::restoreSavedPresets() {
+    SoundPreset melody;
+    melody.font = m_soundKey == "stradella" ? 0 : 1;
+    melody.bank = 0;
+    melody.program = m_soundKey == "stradella" ? 1 : 21;
+    for (const SoundPreset &candidate : m_presets)
+        if (candidate.font == melody.font && candidate.bank == 0 &&
+            candidate.program == melody.program) {
+            melody = candidate;
+            break;
+        }
+    if (!applyPreset(true, melody)) {
+        // A SoundFont that is no longer there: fall back to Stradella.
+        melody.font = 0;
+        melody.bank = 0;
+        melody.program = 1;
+        applyPreset(true, melody);
+    }
+    SoundPreset bass;
+    bass.font = 0;
+    bass.bank = 0;
+    bass.program = 0;
+    applyPreset(false, bass);
+}
+
 int MainWindow::presetIndex(const ChannelPreset &channel) const {
     for (int i = 0; i < m_presets.size(); ++i) {
         const SoundPreset &preset = m_presets.at(i);
@@ -849,69 +887,47 @@ bool MainWindow::applyPreset(bool melody, const SoundPreset &preset, QString *er
     return true;
 }
 
-// Opens a searchable list of every preset in the loaded SoundFonts: 300
-// entries in a combo box made the settings page wider than the window.
-void MainWindow::choosePreset(bool melody) {
-    if (m_presets.isEmpty()) {
-        setStatus("No SoundFont loaded", QColor(0xF5A524));
+// The instrument offers exactly two accordion sounds, no list: the General
+// MIDI accordion from MS Basic (font 1, bank 0, program 21) and the Stradella
+// one (font 0, bank 0, program 1).  The left hand always keeps the Stradella
+// bass rows, whichever accordion the melody hand plays.
+void MainWindow::useAccordion(const QString &key) {
+    if (key != "msbasic" && key != "stradella") return;
+    const int font = key == "msbasic" ? 1 : 0;
+    const int program = key == "msbasic" ? 21 : 1;
+    SoundPreset melody;
+    bool found = false;
+    for (const SoundPreset &preset : m_presets)
+        if (preset.font == font && preset.bank == 0 && preset.program == program) {
+            melody = preset;
+            found = true;
+            break;
+        }
+    if (!found) {
+        setStatus(key == "msbasic" ? "Accordion MS: MS Basic is not loaded"
+                                   : "Stradella: the SoundFont is not loaded",
+                  QColor(0xF5A524));
         return;
     }
-    const int current = presetIndex(melody ? m_audio.melodyPreset() : m_audio.bassPreset());
-    QDialog dlg(this);
-    dlg.setWindowTitle(melody ? "Melody preset" : "Bass preset");
-    dlg.resize(640, 480);
-    QVBoxLayout *layout = new QVBoxLayout(&dlg);
-    layout->setContentsMargins(18, 16, 18, 16);
-    layout->setSpacing(10);
-    QLineEdit *filter = new QLineEdit(&dlg);
-    filter->setPlaceholderText("Filter: accordion, organ, bass, drum…");
-    QListWidget *list = new QListWidget(&dlg);
-    for (int i = 0; i < m_presets.size(); ++i) {
-        const SoundPreset &preset = m_presets.at(i);
-        const QString name = preset.name.isEmpty()
-                ? QString("Preset %1").arg(preset.program) : preset.name;
-        QListWidgetItem *item = new QListWidgetItem(
-                QString("%1 · %2 (bank %3, program %4)")
-                        .arg(name, preset.source)
-                        .arg(preset.bank)
-                        .arg(preset.program),
-                list);
-        item->setData(Qt::UserRole, i);
-    }
-    if (current >= 0) list->setCurrentRow(current);
-    QDialogButtonBox *buttons =
-            new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dlg);
-    connect(buttons, &QDialogButtonBox::accepted, &dlg, &QDialog::accept);
-    connect(buttons, &QDialogButtonBox::rejected, &dlg, &QDialog::reject);
-    connect(list, &QListWidget::itemDoubleClicked, &dlg, [&dlg](QListWidgetItem *) {
-        dlg.accept();
-    });
-    connect(filter, &QLineEdit::textChanged, &dlg, [list](const QString &text) {
-        for (int i = 0; i < list->count(); ++i) {
-            QListWidgetItem *item = list->item(i);
-            item->setHidden(!text.isEmpty() &&
-                            !item->text().contains(text, Qt::CaseInsensitive));
-        }
-    });
-    layout->addWidget(filter);
-    layout->addWidget(list, 1);
-    layout->addWidget(buttons);
-    if (dlg.exec() != QDialog::Accepted) return;
-    QListWidgetItem *item = list->currentItem();
-    if (!item) return;
-    const int index = item->data(Qt::UserRole).toInt();
-    if (index < 0 || index >= m_presets.size()) return;
-    const SoundPreset preset = m_presets.at(index);
+    SoundPreset bass;
+    bass.font = 0;
+    bass.bank = 0;
+    bass.program = 0;
     const bool wasPlaying = m_timer.isActive();
     stop();
     QString error;
-    if (!applyPreset(melody, preset, &error)) {
-        setStatus("Preset: " + error, QColor(0xF5A524));
+    if (!applyPreset(true, melody, &error)) {
+        setStatus("Accordion: " + error, QColor(0xF5A524));
         updateSoundPresets();
         return;
     }
+    applyPreset(false, bass);
+    m_soundKey = key;
+    QSettings("Acordion", "Studio").setValue("audio/sound", key);
     m_audio.startLive();
-    setStatus(QString("Ready · %1").arg(preset.name));
+    updateSoundPresets();
+    updateSessionInfo();
+    setStatus(key == "msbasic" ? "Accordion: Accordion MS" : "Accordion: Stradella");
     if (wasPlaying) play();
 }
 
@@ -925,23 +941,50 @@ void MainWindow::setBassStyle(Theory::BassStyle style) {
 }
 
 void MainWindow::updateSoundPresets() {
+    if (m_audioLoading) {
+        if (m_melodyPresetButton) {
+            m_melodyPresetButton->setText("Accordion MS");
+            m_melodyPresetButton->setKind(Fluent::PushButton::Subtle);
+            m_melodyPresetButton->setEnabled(false);
+        }
+        if (m_stradellaButton) {
+            m_stradellaButton->setText("Stradella");
+            m_stradellaButton->setKind(Fluent::PushButton::Subtle);
+            m_stradellaButton->setEnabled(false);
+        }
+        if (m_soundInfo) m_soundInfo->setText("Loading the SoundFonts...");
+        return;
+    }
     const ChannelPreset melody = m_audio.melodyPreset();
     const ChannelPreset bass = m_audio.bassPreset();
-    auto nameOf = [this](const ChannelPreset &channel) {
-        const int index = presetIndex(channel);
-        if (index < 0) return QString("Choose a preset");
-        const SoundPreset &preset = m_presets.at(index);
-        return preset.name.isEmpty() ? QString("Preset %1").arg(preset.program) : preset.name;
+    auto available = [this](int font, int program) {
+        for (const SoundPreset &preset : m_presets)
+            if (preset.font == font && preset.bank == 0 && preset.program == program)
+                return true;
+        return false;
     };
-    // Same font the button paints with, so the elided text fits its 300 px box.
-    auto fit = [](Fluent::PushButton *button, const QString &text) {
-        if (!button) return;
-        const QFontMetricsF metrics(Fluent::font(14, QFont::DemiBold));
-        button->setText(metrics.elidedText(text, Qt::ElideRight, 252));
-        button->setToolTip(text);
-    };
-    fit(m_melodyPresetButton, nameOf(melody));
-    fit(m_bassPresetButton, nameOf(bass));
+    const bool msAvailable = available(1, 21);
+    const bool stradellaAvailable = available(0, 1);
+    if (m_melodyPresetButton) {
+        const bool active = melody.font == 1 && melody.bank == 0 && melody.program == 21;
+        m_melodyPresetButton->setEnabled(msAvailable);
+        m_melodyPresetButton->setText("Accordion MS");
+        m_melodyPresetButton->setToolTip(msAvailable
+                ? "General MIDI accordion from MS Basic (bank 0, program 21)"
+                : "MS Basic is not loaded");
+        m_melodyPresetButton->setKind(active ? Fluent::PushButton::Primary
+                                             : Fluent::PushButton::Subtle);
+    }
+    if (m_stradellaButton) {
+        const bool active = melody.font == 0 && melody.bank == 0 && melody.program == 1;
+        m_stradellaButton->setEnabled(stradellaAvailable);
+        m_stradellaButton->setText("Stradella");
+        m_stradellaButton->setToolTip(stradellaAvailable
+                ? "Accordion from the Stradella SoundFont (bank 0, program 1)"
+                : "stradella_extended.sf2 is not loaded");
+        m_stradellaButton->setKind(active ? Fluent::PushButton::Primary
+                                          : Fluent::PushButton::Subtle);
+    }
     if (!m_soundInfo) return;
     if (!m_audio.ready()) {
         m_soundInfo->setText("No SoundFont loaded, so the instrument is silent.");
@@ -951,16 +994,13 @@ void MainWindow::updateSoundPresets() {
         const int index = presetIndex(channel);
         if (index < 0) return QString("missing preset");
         const SoundPreset &preset = m_presets.at(index);
-        return QString("%1 \u00b7 %2 (bank %3, program %4)")
+        return QString("%1 - %2 (bank %3, program %4)")
                 .arg(preset.name.isEmpty() ? QString("preset") : preset.name, preset.source)
                 .arg(preset.bank)
                 .arg(preset.program);
     };
-    m_soundInfo->setText(QString("Melody: %1\nBass: %2\n%3")
-                             .arg(describe(melody), describe(bass),
-                                  m_audio.bassUsesRows()
-                                      ? "The bass buttons play the Stradella rows."
-                                      : "The left hand plays the chord notes here (no Stradella rows)."));
+    m_soundInfo->setText(QString("Melody: %1\nBass: %2")
+                             .arg(describe(melody), describe(bass)));
 }
 
 void MainWindow::updateSessionInfo() {
@@ -1096,13 +1136,18 @@ bool MainWindow::exportToFile(const QString &out) {
     // the window happens to have: a minimized window used to export a 52px
     // wide video.  Both numbers are even, as the encoders require.
     const int vw = 1600, vh = 900;
-    struct SizeGuard {
-        QWidget *w; QSize min, max;
-        ~SizeGuard() { w->setMinimumSize(min); w->setMaximumSize(max); }
-    } sizeGuard{m_renderer, m_renderer->minimumSize(), m_renderer->maximumSize()};
-    m_renderer->setMinimumSize(vw, vh);
-    m_renderer->setMaximumSize(vw, vh);
-    m_renderer->resize(vw, vh);
+    // Frames come from a private renderer: resizing the widget on screen to
+    // 1600x900 blew the artwork up in the window and left it zoomed afterwards.
+    Renderer exporter;
+    QString artError;
+    if (!exporter.loadModel(QString(ASSET_DIR) + "/accordion_front.png", &artError)) {
+        dlg.close();
+        setStatus("Export needs the artwork", QColor(0xF5A524));
+        return false;
+    }
+    exporter.setKeyHighlight(m_renderer->keyHighlight());
+    exporter.setBassHighlight(m_renderer->bassHighlight());
+    exporter.resize(vw, vh);
 
     // Frames go straight into ffmpeg through a pipe instead of a temporary
     // folder: /tmp is a tmpfs on this machine, so a full song cached several
@@ -1179,9 +1224,9 @@ bool MainWindow::exportToFile(const QString &out) {
                 bass = bassIdsForLabels(labels);
             }
         }
-        m_renderer->setActiveNotes(active);
-        m_renderer->setActiveBassIds(bass);
-        const QImage img = m_renderer->grabFramebuffer()
+        exporter.setActiveNotes(active);
+        exporter.setActiveBassIds(bass);
+        const QImage img = exporter.grabFramebuffer()
                                .scaled(vw, vh, Qt::IgnoreAspectRatio, Qt::FastTransformation)
                                .convertToFormat(QImage::Format_RGBA8888);
         for (int y = 0; y < img.height(); ++y) {
@@ -1205,8 +1250,6 @@ bool MainWindow::exportToFile(const QString &out) {
             QApplication::processEvents(QEventLoop::AllEvents);
         }
     }
-    m_renderer->setActiveNotes({});
-    m_renderer->setActiveBassIds({});
     if (cancelled || writeFailed) {
         ffmpeg.kill();
         ffmpeg.waitForFinished(3000);

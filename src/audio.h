@@ -4,6 +4,7 @@
 #include <QVector>
 #include <QHash>
 #include <QSet>
+#include <atomic>
 #include "theory.h"
 
 struct FluidApi;
@@ -68,6 +69,10 @@ public:
 private:
     void releaseAudio();
     void enumeratePresets();
+    // True while init() runs on the splash thread; the GUI may already send
+    // key presses, so every call that would touch the half-built synth
+    // returns immediately until the SoundFonts are in.
+    std::atomic<bool> m_initializing{false};
     FluidApi *m_api = nullptr;
     void *m_settings = nullptr;
     void *m_synth = nullptr;

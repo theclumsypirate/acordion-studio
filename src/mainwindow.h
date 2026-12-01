@@ -6,6 +6,8 @@
 #include <QLabel>
 #include <QTimer>
 #include <QSet>
+#include <atomic>
+#include <thread>
 #include "renderer.h"
 #include "audio.h"
 #include "theory.h"
@@ -29,6 +31,9 @@ public:
     bool setSound(const QString &key);
     void setBassStyle(Theory::BassStyle style);
     QString soundKey() const { return m_soundKey; }
+    // Blocks until the SoundFonts are loaded; the headless export modes call
+    // this because they need the synth before the window's event loop runs.
+    void waitForAudio();
 
 protected:
     void keyPressEvent(QKeyEvent *e) override;
@@ -55,7 +60,10 @@ private:
     void setStatus(const QString &text, const QColor &dot = QColor());
     bool startAudio(QString *error);
     bool applyPreset(bool melody, const SoundPreset &preset, QString *error = nullptr);
-    void choosePreset(bool melody);
+    void useAccordion(const QString &key);
+    void startAudioAsync();
+    void finishAudioLoad(bool ok, const QString &error);
+    void restoreSavedPresets();
     void updateSoundPresets();
     int presetIndex(const ChannelPreset &channel) const;
     void updateSessionInfo();
@@ -67,6 +75,8 @@ private:
 
     Renderer *m_renderer = nullptr;
     AudioEngine m_audio;
+    std::thread m_audioLoader;             // only while the SoundFonts load
+    std::atomic<bool> m_audioLoading{false};
     QPlainTextEdit *m_melody = nullptr;
     QPlainTextEdit *m_bassLine = nullptr;
     QSpinBox *m_bpm = nullptr;
@@ -83,7 +93,7 @@ private:
     QLabel *m_aboutInfo = nullptr;
     QLabel *m_soundInfo = nullptr;
     Fluent::PushButton *m_melodyPresetButton = nullptr;
-    Fluent::PushButton *m_bassPresetButton = nullptr;
+    Fluent::PushButton *m_stradellaButton = nullptr;
     QComboBox *m_styleBox = nullptr;
     Theory::BassStyle m_bassStyle = Theory::BassStyle::Stradella;
     QVector<SoundPreset> m_presets;

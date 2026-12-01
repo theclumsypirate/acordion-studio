@@ -43,12 +43,13 @@ cmake --build build -j
 
 ## Sounds
 
-The Appearance page has two preset pickers, one for the melody and one for the
-bass, listing every preset of the loaded SoundFonts: **Stradella 120**
-(`assets/stradella_extended.sf2`, the default), **Accordion Melody**, and all
-the General MIDI presets of `assets/MS Basic.sf3`. The SF3 is optional, 51 MB
-and not published: copy it into `assets/` to enable those presets. See
-[docs/sounds.md](docs/sounds.md).
+The Appearance page, card *Sound presets*, offers exactly two accordions and no
+list to search: **Accordion MS** (MS Basic, font 1, bank 0, program 21) and
+**Stradella** (font 0, bank 0, program 1). The melody hand plays the selected
+one, while the left hand always keeps the Stradella bass rows from
+`assets/stradella_extended.sf2`. The SF3 is optional, 51 MB and not published:
+copy it into `assets/` to enable Accordion MS (without it the button is
+disabled). See [docs/sounds.md](docs/sounds.md).
 
 ## License
 

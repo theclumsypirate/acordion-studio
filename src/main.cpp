@@ -6,15 +6,22 @@
 #include <QTemporaryDir>
 #include <QProcess>
 #include <QTextStream>
-#include <QElapsedTimer>
 #include <QPainter>
 #include <QOpenGLContext>
 #include <QSurfaceFormat>
+#include <QSplashScreen>
+#include <QIcon>
 
 #include "mainwindow.h"
 
 #ifndef ASSET_DIR
 #define ASSET_DIR "assets"
+#endif
+#ifndef APP_SPLASH
+#define APP_SPLASH ASSET_DIR "/../splash_screen.jpg"
+#endif
+#ifndef APP_ICON
+#define APP_ICON ASSET_DIR "/../icon.jpg"
 #endif
 
 static QString readText(const QString &path) {
@@ -63,6 +70,9 @@ int main(int argc, char *argv[]) {
             else if (l.startsWith("Bass:")) bass += l.mid(l.indexOf(':') + 1) + '\n';
         }
         MainWindow w;
+        // The window loads the SoundFonts on a helper thread; a headless
+        // export has no event loop yet, so wait for them here.
+        w.waitForAudio();
         if (!exportSound.isEmpty() && !w.setSound(exportSound)) {
             qWarning() << "unknown or unavailable sound:" << exportSound;
             return 2;
@@ -182,7 +192,22 @@ int main(int argc, char *argv[]) {
     
     // GUI mode
     QApplication app(argc, argv);
+    app.setWindowIcon(QIcon(QString::fromUtf8(APP_ICON)));
+    // Loading the SoundFonts takes a few seconds, so the splash is painted
+    // before the window is even built: something is on screen right away.
+    QSplashScreen splash;
+    const QPixmap splashArt(QString::fromUtf8(APP_SPLASH));
+    const bool hasSplash = !splashArt.isNull();
+    if (hasSplash) {
+        splash.setPixmap(splashArt.scaled(800, 450, Qt::IgnoreAspectRatio,
+                                          Qt::SmoothTransformation));
+        splash.showMessage("Loading sounds…", Qt::AlignBottom | Qt::AlignHCenter,
+                           QColor(0xF2, 0xF2, 0xF2));
+        splash.show();
+        app.processEvents();
+    }
     MainWindow w;
     w.show();
+    if (hasSplash) splash.finish(&w);
     return app.exec();
 }

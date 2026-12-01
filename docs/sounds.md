@@ -1,14 +1,16 @@
 # Sounds
 
 The instrument can play through two sample sets. The choice lives in the
-**Appearance** page, card *Sound presets*: the melody and the bass each pick
-their own preset from every preset of the loaded SoundFonts. Both choices are
-remembered between runs (`audio/melodyPreset` and `audio/bassPreset` in
+**Appearance** page, card *Sound presets*, and is just two buttons:
+**Accordion MS** (MS Basic, font 1, bank 0, program 21) and **Stradella**
+(font 0, bank 0, program 1). There is no preset list: the melody hand plays the
+selected accordion, while the left hand always keeps the Stradella bass rows.
+The choice is remembered between runs (`audio/sound` in
 `~/.config/Acordion/Studio.conf`).
 
-`./acordion-qt --list-presets` prints the same list in a terminal.
+`./acordion-qt --list-presets` prints every preset in a terminal.
 
-## Stradella 120 (default)
+## Stradella 120 (bass rows)
 
 `assets/stradella_extended.sf2` - the dedicated instrument with real Stradella
 rows: 120 bass buttons in the layout the bass chart draws. The treble samples
@@ -20,9 +22,9 @@ License: CC BY-NC 4.0, non-commercial use only (see `LICENSE` and
 
 ## MS Basic (GM 21)
 
-The full General MIDI bank of MuseScore's `MS Basic.sf3`. The default pick is
-bank 0, program 21 (*Accordion*), but every preset of the file is offered in the
-settings page.
+The full General MIDI bank of MuseScore's `MS Basic.sf3`. The melody hand uses
+bank 0, program 21 (*Accordion*), shown as *Accordion MS* in the settings page.
+The left hand keeps the Stradella bass, so only the melody changes.
 
 The file is **not** published with the repository: it is 51 MB and is
 git-ignored (`*.sf3`). To enable the option, copy it next to the other assets:
@@ -40,9 +42,9 @@ the Stradella set instead of starting silent.
   octave/coarse-tune workaround described above; any other preset plays at
   written pitch.
 * **Bass row.** While the bass plays `stradella_extended.sf2`, the app presses
-  Stradella rows, so a chord label maps to one button. With any other preset
-  there are no rows, so the chord notes themselves are played, an octave below
-  the written chord.
+  Stradella rows, so a chord label maps to one button. A General MIDI bass
+  (only reachable through `--sound msbasic` in headless mode) has no rows, so
+  the chord notes themselves are played, an octave below the written chord.
 
 ## Headless use
 

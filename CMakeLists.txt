@@ -32,7 +32,10 @@ add_executable(acordion-qt
   src/fluent/fluent.cpp
 )
 target_include_directories(acordion-qt PRIVATE src ${PORTAUDIO_INCLUDE_DIR})
-target_compile_definitions(acordion-qt PRIVATE ASSET_DIR="${CMAKE_CURRENT_SOURCE_DIR}/assets")
+target_compile_definitions(acordion-qt PRIVATE
+  ASSET_DIR="${CMAKE_CURRENT_SOURCE_DIR}/assets"
+  APP_SPLASH="${CMAKE_CURRENT_SOURCE_DIR}/splash_screen.jpg"
+  APP_ICON="${CMAKE_CURRENT_SOURCE_DIR}/icon.jpg")
 target_link_libraries(acordion-qt PRIVATE
   Qt6::Core Qt6::Gui Qt6::Widgets Qt6::OpenGL Qt6::OpenGLWidgets
   ${PORTAUDIO_LIBRARY} Threads::Threads

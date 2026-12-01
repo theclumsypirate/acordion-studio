@@ -10,6 +10,44 @@
 #include <cmath>
 #include <algorithm>
 #include <cstring>
+#include <cstdio>
+#include <fcntl.h>
+#include <unistd.h>
+
+namespace {
+
+// FluidSynth and PortAudio probe every audio backend while they start and drop
+// the resulting ALSA/JACK/GLib chatter on stderr.  Those lines are probing
+// notices, not failures, so they are muted around those calls; real errors
+// still come back as return codes and reach the status badge.
+class MutedStderr {
+public:
+    MutedStderr() {
+        fflush(stderr);
+        m_saved = dup(STDERR_FILENO);
+        const int sink = open("/dev/null", O_WRONLY);
+        if (sink >= 0) {
+            dup2(sink, STDERR_FILENO);
+            close(sink);
+        }
+    }
+    ~MutedStderr() {
+        if (m_saved < 0) return;
+        fflush(stderr);
+        dup2(m_saved, STDERR_FILENO);
+        close(m_saved);
+    }
+    MutedStderr(const MutedStderr &) = delete;
+    MutedStderr &operator=(const MutedStderr &) = delete;
+private:
+    int m_saved = -1;
+};
+
+// PortAudio is initialized once and kept alive: every Pa_Initialize/Terminate
+// cycle re-probes all devices and prints the ALSA and JACK warnings again.
+bool s_portAudioReady = false;
+
+}  // namespace
 
 // Minimal FluidSynth binding: the dev headers are not installed on this box,
 // so every entry point is resolved from the runtime library at startup.
@@ -116,6 +154,10 @@ void AudioEngine::releaseAudio() {
 
 void AudioEngine::shutdown() {
     releaseAudio();
+    if (s_portAudioReady) {
+        Pa_Terminate();
+        s_portAudioReady = false;
+    }
     if (m_api && m_api->lib) dlclose(m_api->lib);
     delete m_api;
     m_api = nullptr;
@@ -124,6 +166,11 @@ void AudioEngine::shutdown() {
 bool AudioEngine::init(const QString &stradellaSoundFont, const QString &msBasicSoundFont,
                        QString *error) {
     releaseAudio();
+    struct InitFlag {
+        std::atomic<bool> &flag;
+        explicit InitFlag(std::atomic<bool> &f) : flag(f) { flag.store(true); }
+        ~InitFlag() { flag.store(false); }
+    } initFlag{m_initializing};
     if (!m_api) {
         m_api = new FluidApi();
         const char *candidates[] = {"libfluidsynth.so.3", "libfluidsynth.so.2",
@@ -163,7 +210,10 @@ bool AudioEngine::init(const QString &stradellaSoundFont, const QString &msBasic
         if (error) *error = "libfluidsynth is missing required symbols";
         return false;
     }
-    m_settings = m_api->new_fluid_settings();
+    {
+        MutedStderr mute;   // SDL3 driver notice from the settings probe
+        m_settings = m_api->new_fluid_settings();
+    }
     if (!m_settings) {
         if (error) *error = "new_fluid_settings failed";
         return false;
@@ -173,8 +223,14 @@ bool AudioEngine::init(const QString &stradellaSoundFont, const QString &msBasic
         m_api->setint(m_settings, "synth.reverb.active", 1);
         m_api->setint(m_settings, "synth.chorus.active", 1);
         m_api->setint(m_settings, "synth.polyphony", 128);
+        // The Ogg samples of the SF3 decode on first use instead of all at
+        // load: the splash would otherwise stay up for ten seconds.
+        m_api->setint(m_settings, "synth.dynamic-sample-loading", 1);
     }
-    m_synth = m_api->new_fluid_synth(m_settings);
+    {
+        MutedStderr mute;   // GLib type registration notices from the synth
+        m_synth = m_api->new_fluid_synth(m_settings);
+    }
     if (!m_synth) {
         if (error) *error = "new_fluid_synth failed";
         return false;
@@ -271,28 +327,37 @@ bool AudioEngine::selectPreset(bool melody, int font, int bank, int program,
 
 
 bool AudioEngine::startLive() {
+    if (m_initializing) return false;
     if (!m_synth || m_stream) return false;
     allOff();                    // no voice survives from a previous stream
-    PaError err = Pa_Initialize();
-    if (err != paNoError) return false;
+    if (!s_portAudioReady) {
+        MutedStderr mute;   // ALSA/JACK device probing notices
+        if (Pa_Initialize() != paNoError) return false;
+        s_portAudioReady = true;
+    }
     g_engine = this;
-    err = Pa_OpenDefaultStream(&m_stream, 0, 2, paFloat32, 44100, 512, paCallback, nullptr);
-    if (err != paNoError) { Pa_Terminate(); m_stream = nullptr; return false; }
+    PaError err = Pa_OpenDefaultStream(&m_stream, 0, 2, paFloat32, 44100, 512,
+                                       paCallback, nullptr);
+    if (err != paNoError) {
+        m_stream = nullptr;
+        return false;
+    }
     err = Pa_StartStream(m_stream);
     return err == paNoError;
 }
 
 void AudioEngine::stopLive() {
+    if (m_stream && m_initializing) return;
     if (!m_stream) return;
     Pa_StopStream(m_stream);
     Pa_CloseStream(m_stream);
     m_stream = nullptr;
     g_engine = nullptr;
-    Pa_Terminate();
+    // PortAudio stays initialized on purpose; see s_portAudioReady.
 }
 
 void AudioEngine::noteOn(const QString &note, float velocity) {
-    if (!m_synth || !m_api) return;
+    if (m_initializing || !m_synth || !m_api) return;
     int midi = Theory::noteToMidi(note);
     if (midi < 0) return;
     // The Stradella melody samples are an octave down; other presets play at
@@ -304,7 +369,7 @@ void AudioEngine::noteOn(const QString &note, float velocity) {
 }
 
 void AudioEngine::noteOff(const QString &note) {
-    if (!m_synth || !m_api) return;
+    if (m_initializing || !m_synth || !m_api) return;
     auto it = m_active.find(note);
     if (it == m_active.end()) return;
     m_api->noteoff(m_synth, 0, it.value());
@@ -312,7 +377,7 @@ void AudioEngine::noteOff(const QString &note) {
 }
 
 void AudioEngine::bassNoteOn(const QString &kind, const QString &root, float velocity) {
-    if (!m_synth || !m_api) return;
+    if (m_initializing || !m_synth || !m_api) return;
     if (!bassUsesRows()) {
         // A general MIDI preset has no Stradella rows: sound the chord itself.
         QStringList notes;
@@ -332,7 +397,7 @@ void AudioEngine::bassNoteOn(const QString &kind, const QString &root, float vel
 }
 
 void AudioEngine::bassNoteOff(const QString &kind, const QString &root) {
-    if (!m_synth || !m_api) return;
+    if (m_initializing || !m_synth || !m_api) return;
     if (!bassUsesRows()) {
         for (auto it = m_bassActive.begin(); it != m_bassActive.end();) {
             if (it.key().startsWith("ms:")) {
@@ -352,7 +417,7 @@ void AudioEngine::bassNoteOff(const QString &kind, const QString &root) {
 }
 
 void AudioEngine::bassChordOn(const QStringList &notes, float velocity) {
-    if (notes.isEmpty()) return;
+    if (m_initializing || notes.isEmpty()) return;
     if (!bassUsesRows()) {
         if (!m_synth || !m_api) return;
         const int vel = (int)std::clamp(velocity * 127.f, 1.f, 127.f);
@@ -372,6 +437,7 @@ void AudioEngine::bassChordOn(const QStringList &notes, float velocity) {
 }
 
 void AudioEngine::allOff() {
+    if (m_initializing) return;
     if (m_synth && m_api) {
         if (m_api->all_sounds_off) m_api->all_sounds_off(m_synth, -1);
         else {
@@ -395,7 +461,7 @@ void AudioEngine::process(float *out, int frames, int sampleRate) {
 bool AudioEngine::renderSong(const QVector<Theory::SongEvent> &song, int bpm,
                              const QString &wavPath, double tailSeconds,
                              Theory::BassStyle style) {
-    if (!m_synth || !m_api) return false;
+    if (m_initializing || !m_synth || !m_api) return false;
     // The live stream pulls audio on its own thread; stop it while rendering so
     // the exported file cannot capture live notes and one thread touches the
     // synth at a time.  It is restarted when the render finishes.

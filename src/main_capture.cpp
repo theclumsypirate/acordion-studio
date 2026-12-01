@@ -25,7 +25,8 @@ static QString readText(const QString &p) {
 
 int main(int argc, char **argv) {
     QString songFile, out = "accordion.webm", still;
-    QString model = QString(ASSET_DIR) + "/accordion_closed.glb";
+    // The renderer draws the pre-rendered artwork PNG; no 3D model is loaded.
+    const QString artwork = QString(ASSET_DIR) + "/accordion_front.png";
     float squeeze = 1.0f, yaw = 0.f, pitch = 0.f, dist = 3.8f;
     int bpm = 120, width = 1280, height = 720, fps = 30;
     for (int i = 1; i < argc; ++i) {
@@ -37,7 +38,6 @@ int main(int argc, char **argv) {
         else if (a == "--height" && i + 1 < argc) height = QString(argv[++i]).toInt();
         else if (a == "--fps" && i + 1 < argc) fps = QString(argv[++i]).toInt();
         else if (a == "--still" && i + 1 < argc) still = argv[++i];
-        else if (a == "--model" && i + 1 < argc) model = argv[++i];
         else if (a == "--squeeze" && i + 1 < argc) squeeze = QString(argv[++i]).toFloat();
         else if (a == "--yaw" && i + 1 < argc) yaw = QString(argv[++i]).toFloat();
         else if (a == "--pitch" && i + 1 < argc) pitch = QString(argv[++i]).toFloat();
@@ -59,7 +59,7 @@ int main(int argc, char **argv) {
     renderer.setShowMarkers(showMarkers);
     renderer.setSqueeze(squeeze);
     renderer.setCamera(yaw, pitch, dist);
-    if (!renderer.init(model, width, height, &err)) {
+    if (!renderer.init(artwork, width, height, &err)) {
         fprintf(stderr, "render init: %s\n", qPrintable(err));
         return 1;
     }
