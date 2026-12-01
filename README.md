@@ -17,8 +17,6 @@ be exported to a video with real SoundFont audio.
 
 ## Song format
 
-One token per beat. `|` only separates measures and is ignored.
-
 ```text
 Melody: E3 E3 F4 G3 G3 F4 E3 D3 C3 C3 D3 E3 E3 D3 D3 E3 E3 F4 G3 G3 F4 E3 D3 C3 C3 D3 E3 D3 C3 C3
 Bass: Cmaj Gmaj Cmaj Gmaj Cmaj Gmaj Cmaj Gmaj Cmaj Gmaj Cmaj Gmaj Cmaj Gmaj Cmaj Gmaj Cmaj Gmaj
