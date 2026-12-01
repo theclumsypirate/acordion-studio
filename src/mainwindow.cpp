@@ -249,8 +249,8 @@ QWidget *MainWindow::buildPerformPage() {
     melLabel->setObjectName("field");
     s->addWidget(melLabel);
     m_melody = new QPlainTextEdit(song);
-    m_melody->setPlainText("Melody: E3 E3 F3 G3 G3 F3 E3 D3 C3 C3 D3 E3 E3 D3 D3 "
-                           "E3 E3 F3 G3 G3 F3 E3 D3 C3 C3 D3 E3 D3 C3 C3");
+    m_melody->setPlainText("Melody: E3 E3 F4 G3 G3 F4 E3 D3 C3 C3 D3 E3 E3 D3 D3 "
+                           "E3 E3 F4 G3 G3 F4 E3 D3 C3 C3 D3 E3 D3 C3 C3");
     m_melody->setFixedHeight(88);
     m_melody->setPlaceholderText("do re mi fa sol la si  \u00b7  E3 F3 G3");
     s->addWidget(m_melody);
