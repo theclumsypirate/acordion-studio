@@ -53,12 +53,39 @@ and not published: copy it into `assets/` to enable those presets. See
 
 ## License
 
-The code and documentation are licensed under Creative Commons
-Attribution-NonCommercial 4.0 International (CC BY-NC 4.0), (c) theclumsypirate
-- non-commercial use only. The full legal text is in `LICENSE`.
+Acordion Studio is free software: you can redistribute it and/or modify it
+under the terms of the GNU General Public License as published by the Free
+Software Foundation, either version 3 of the License, or (at your option) any
+later version.
 
-The 3D model is CC BY 3.0 and must keep the credit to the author of
-<https://blendswap.com/blend/17099>; the SoundFonts are also CC BY-NC 4.0.
-Details in `third_party/accordion-model/LICENSE.md` and
-`assets/LICENSE.sf2`.
+This program is distributed in the hope that it will be useful, but WITHOUT
+ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
+FOR A PARTICULAR PURPOSE. See the GNU General Public License for more details.
+
+Copyright (c) theclumsypirate. The full text is in `LICENSE`.
+
+### Third-party components
+
+The GPLv3 covers the source code and documentation of this repository (the Qt
+application, CMake files and helper scripts). The assets keep their own
+licenses and are NOT covered by it:
+
+* `assets/acordion-closed.glb` - the accordion 3D model "Accordion" by the
+  author of <https://blendswap.com/blend/17099>, published on Blend Swap and
+  released under Creative Commons Attribution 3.0 (CC BY 3.0). The credit to
+  that author must be kept in copies and derivative works; the full notice is
+  in `third_party/accordion-model/LICENSE.md`.
+* `assets/stradella_extended.sf2` and `assets/Accordion_Samples.sf2` - the
+  SoundFonts, licensed under Creative Commons Attribution-NonCommercial 4.0
+  International (CC BY-NC 4.0), non-commercial use only. The notice sits next
+  to the files in `assets/LICENSE.sf2`.
+* `assets/accordion_front.png` (the picture the GUI plays on) is derived from
+  the model above, so it carries the same CC BY 3.0 attribution.
+
+The SoundFonts are a separate, non-commercial work, so the GPLv3 applies to the
+program and not to those samples: a build that bundles them cannot be sold.
+
+Runtime dependencies are not bundled: Qt 6 (LGPLv3 / GPLv3), PortAudio (MIT),
+FluidSynth (LGPL-2.1, loaded at runtime) and FFmpeg (LGPL / GPL, called for
+video export) stay under their own licenses.
 
