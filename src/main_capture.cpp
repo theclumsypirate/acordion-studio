@@ -65,7 +65,9 @@ int main(int argc, char **argv) {
     }
     renderer.loadMarkers(QString(ASSET_DIR) + "/markers.json");
     AudioEngine audio;
-    audio.loadSamples(QString(ASSET_DIR) + "/samples");
+    QString audioErr;
+    if (!audio.init(QString(ASSET_DIR) + "/stradella_extended.sf2", &audioErr))
+        fprintf(stderr, "audio: %s\n", qPrintable(audioErr));
 
     QStringList lines = readText(songFile).split('\n');
     QString melody, bass;
@@ -93,7 +95,7 @@ int main(int argc, char **argv) {
 
     QTemporaryDir tmp;
     if (!tmp.isValid()) return 1;
-    audio.renderWav(tmp.path() + "/audio.wav", 44100, duration + 1.0);
+    audio.renderSong(song, bpm, tmp.path() + "/audio.wav");
 
     int frames = (int)(duration * fps);
     for (int f = 0; f < frames; ++f) {

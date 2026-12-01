@@ -44,6 +44,10 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
     m_renderer = new Renderer(this);
     const bool modelOk = m_renderer->loadModel(QString(ASSET_DIR) + "/accordion_front.png", &modelError);
 
+    QString audioError;
+    const bool audioOk = m_audio.init(QString(ASSET_DIR) + "/stradella_extended.sf2", &audioError);
+    if (audioOk) m_audio.startLive();
+
     Fluent::Mica *root = new Fluent::Mica(this);
     setCentralWidget(root);
     QHBoxLayout *row = new QHBoxLayout(root);
@@ -79,10 +83,12 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
     connect(quitSc, &QShortcut::activated, qApp, &QApplication::quit);
 
     showPage(0);
-    if (modelOk)
-        setStatus(QString("Ready \u00b7 %1 samples").arg(m_audio.sampleCount()));
-    else
+    if (!modelOk)
         setStatus("Model: " + modelError, QColor(0xF5A524));
+    else if (!audioOk)
+        setStatus("Audio: " + audioError, QColor(0xF5A524));
+    else
+        setStatus(QString("Ready \u00b7 %1").arg(m_audio.soundFontName()));
 }
 
 QWidget *MainWindow::buildSidebar() {
@@ -396,9 +402,9 @@ QWidget *MainWindow::buildSettingsPage() {
     sessionTitle->setObjectName("h2");
     m_aboutInfo = new QLabel(session);
     m_aboutInfo->setObjectName("sub");
-    m_aboutInfo->setText(QString("Accordion model: %1\nSamples loaded: %2\nBuilt with Qt %3")
+    m_aboutInfo->setText(QString("Accordion model: %1\nSoundFont: %2\nBuilt with Qt %3")
                          .arg(m_renderer->isReady() ? "loaded" : "missing")
-                         .arg(m_audio.sampleCount())
+                         .arg(m_audio.ready() ? m_audio.soundFontName() : QString("not loaded"))
                          .arg(QString::fromLatin1(QT_VERSION_STR)));
     m_aboutInfo->setWordWrap(true);
     sv->addWidget(sessionTitle);
@@ -470,14 +476,22 @@ void MainWindow::keyPressEvent(QKeyEvent *e) {
     QString k = e->text().toLower();
     int idx = lower.indexOf(k);
     if (idx >= 0) {
-        QString note = Theory::midiToNote(60 + idx);
-        if (!m_held.contains(note)) { m_held.insert(note); m_renderer->setActiveNotes(m_held); }
+        QString note = Theory::midiToNote(41 + idx);
+        if (!m_held.contains(note)) {
+            m_held.insert(note);
+            m_audio.noteOn(note);
+            m_renderer->setActiveNotes(m_held);
+        }
         return;
     }
     idx = upper.indexOf(k);
     if (idx >= 0) {
-        QString note = Theory::midiToNote(72 + idx);
-        if (!m_held.contains(note)) { m_held.insert(note); m_renderer->setActiveNotes(m_held); }
+        QString note = Theory::midiToNote(53 + idx);
+        if (!m_held.contains(note)) {
+            m_held.insert(note);
+            m_audio.noteOn(note);
+            m_renderer->setActiveNotes(m_held);
+        }
         return;
     }
     if (e->key() == Qt::Key_Space) stop();
@@ -487,10 +501,14 @@ void MainWindow::keyReleaseEvent(QKeyEvent *e) {
     QString k = e->text().toLower();
     QString note;
     int idx = QString("zsxdcvgbhnjm").indexOf(k);
-    if (idx >= 0) note = Theory::midiToNote(60 + idx);
+    if (idx >= 0) note = Theory::midiToNote(41 + idx);
     idx = QString("q2w3er5t6y7u").indexOf(k);
-    if (idx >= 0) note = Theory::midiToNote(72 + idx);
-    if (!note.isEmpty()) { m_held.remove(note); m_renderer->setActiveNotes(m_held); }
+    if (idx >= 0) note = Theory::midiToNote(53 + idx);
+    if (!note.isEmpty()) {
+        m_held.remove(note);
+        m_audio.noteOff(note);
+        m_renderer->setActiveNotes(m_held);
+    }
 }
 
 void MainWindow::stop() {
@@ -504,21 +522,24 @@ void MainWindow::stop() {
 
 void MainWindow::bassClicked(int id) {
     const QString label = m_bassLabels.value(id);
-    // Highlight the clicked bass/chord label on the model and in the chart
+    if (label.isEmpty()) return;
+    // Every button is live: the label decides which Stradella row it plays.
+    QString kind = "maj";
+    QString root = label;
+    if (label.endsWith("min7")) { kind = "min7"; root.chop(4); }
+    else if (label.endsWith("maj")) { kind = "maj"; root.chop(3); }
+    else if (label.endsWith("min")) { kind = "min"; root.chop(3); }
+    else if (label.endsWith("dim")) { kind = "dim"; root.chop(3); }
+    else if (label.endsWith('7')) { kind = "7"; root.chop(1); }
+    else if (label.endsWith('2')) { kind = "bass"; root.chop(1); }
     m_renderer->setActiveBass({label});
     highlightBass({label});
-    // Play the note if this is a bass button (ends with "2")
-    QStringList notes = m_bassMap.value(id);
-    if (!notes.isEmpty()) {
-        m_audio.noteOn(notes.first());
-        QTimer::singleShot(450, this, [this, notes]() {
-            m_audio.noteOff(notes.first());
-            m_renderer->setActiveBass({});
-            highlightBass({});
-        });
-    } else {
-        QTimer::singleShot(450, this, [this]() { highlightBass({}); });
-    }
+    m_audio.bassNoteOn(kind, root);
+    QTimer::singleShot(500, this, [this, kind, root]() {
+        m_audio.bassNoteOff(kind, root);
+        m_renderer->setActiveBass({});
+        highlightBass({});
+    });
 }
 
 void MainWindow::play() {
@@ -534,8 +555,7 @@ void MainWindow::tick() {
     const Theory::SongEvent &e = m_song[m_step];
     QSet<QString> active;
     for (const QString &n : e.melody) { m_audio.noteOn(n); active.insert(n); }
-    bool haveBass = e.bass.size() == 1 && e.bass[0].contains(':');
-    if (!haveBass) for (const QString &n : e.bass) m_audio.noteOn(n, 0.7f);
+    if (!e.bass.isEmpty()) m_audio.bassChordOn(e.bass, 0.8f);
     m_renderer->setActiveNotes(active);
     // Set highlighted bass from the song event
     QSet<QString> bassButtons;
@@ -552,34 +572,59 @@ void MainWindow::tick() {
 }
 
 void MainWindow::exportVideo() {
-    QString out = QFileDialog::getSaveFileName(this, "Export WebM", "accordion.webm", "WebM (*.webm)");
+    QString out = QFileDialog::getSaveFileName(this, "Export video", "accordion.mp4",
+                                               "MP4 video (*.mp4);;WebM video (*.webm)");
     if (out.isEmpty()) return;
+    if (!QFileInfo(out).suffix().size()) out += ".mp4";
     setStatus("Rendering…");
     QApplication::processEvents();
     QTemporaryDir tmp;
     if (!tmp.isValid()) return;
-    double beatSec = 60.0 / m_bpm->value();
+    const int bpm = m_bpm->value() > 0 ? m_bpm->value() : 120;
+    const double beatSec = 60.0 / bpm;
+    if (m_song.isEmpty())
+        m_song = Theory::parseSong(m_melody->toPlainText(), m_bassLine->toPlainText(), bpm);
     double duration = m_song.isEmpty() ? 8.0 : m_song.size() * beatSec;
     m_audio.allOff();
-    m_audio.renderWav(tmp.path() + "/audio.wav", 44100, duration + 1.0);
+    if (!m_audio.renderSong(m_song, bpm, tmp.path() + "/audio.wav")) {
+        setStatus("Audio render failed", QColor(0xF5A524));
+        return;
+    }
     int fps = 30;
     int frames = (int)(duration * fps);
     for (int f = 0; f < frames; ++f) {
         double t = f / (double)fps;
         int step = (int)(t / beatSec);
         QSet<QString> active;
-        if (step >= 0 && step < m_song.size())
+        QSet<QString> bass;
+        if (step >= 0 && step < m_song.size()) {
             for (const QString &n : m_song[step].melody) active.insert(n);
+            for (const QString &l : Theory::bassLabelsForNotes(m_song[step].bass)) bass.insert(l);
+        }
         m_renderer->setActiveNotes(active);
+        m_renderer->setActiveBass(bass);
         m_renderer->repaint();
         m_renderer->grabFramebuffer().save(QString("%1/frame%2.png").arg(tmp.path()).arg(f, 4, 10, QChar('0')));
+        if (f % 30 == 0) QApplication::processEvents();
     }
-    QProcess ffmpeg;
+    m_renderer->setActiveNotes({});
+    m_renderer->setActiveBass({});
+    const bool webm = out.endsWith(".webm", Qt::CaseInsensitive);
     QStringList args {"-y", "-framerate", QString::number(fps), "-i", tmp.path() + "/frame%04d.png",
-                      "-i", tmp.path() + "/audio.wav", "-c:v", "libvpx-vp9", "-b:v", "2M",
-                      "-c:a", "libopus", out};
+                      "-i", tmp.path() + "/audio.wav"};
+    if (webm) {
+        args << "-c:v" << "libvpx-vp9" << "-b:v" << "2M" << "-c:a" << "libopus";
+    } else {
+        args << "-c:v" << "libx264" << "-pix_fmt" << "yuv420p" << "-preset" << "medium"
+             << "-crf" << "20" << "-c:a" << "aac" << "-b:a" << "192k"
+             << "-movflags" << "+faststart";
+    }
+    args << "-shortest" << out;
+    QProcess ffmpeg;
     ffmpeg.start("ffmpeg", args);
     ffmpeg.waitForFinished(-1);
-    setStatus(ffmpeg.exitCode() == 0 ? "Exported " + QFileInfo(out).fileName() : "ffmpeg failed",
-              ffmpeg.exitCode() == 0 ? Fluent::accent() : QColor(0xF5A524));
+    const bool ok = ffmpeg.exitCode() == 0;
+    if (!ok) qWarning() << ffmpeg.readAllStandardError();
+    setStatus(ok ? "Exported " + QFileInfo(out).fileName() : "ffmpeg failed",
+              ok ? Fluent::accent() : QColor(0xF5A524));
 }

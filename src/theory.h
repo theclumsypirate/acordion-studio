@@ -39,8 +39,8 @@ inline QString midiToNote(int midi) {
 
 inline QVector<int> intervals(const QString &quality) {
     QString q = quality.toLower();
-    if (q == "maj" || q == "m" || q.isEmpty()) return {0, 4, 7};
-    if (q == "min" || q == "m") return {0, 3, 7};
+    if (q == "maj" || q.isEmpty()) return {0, 4, 7};
+    if (q == "min" || q == "m" || q == "minor") return {0, 3, 7};
     if (q == "7" || q == "dom7") return {0, 4, 7, 10};
     if (q == "min7" || q == "m7") return {0, 3, 7, 10};
     if (q == "maj7") return {0, 4, 7, 11};
@@ -111,16 +111,30 @@ inline QVector<SongEvent> parseSong(const QString &melodyLine, const QString &ba
         if (i < b.size()) {
             QString tok = b[i];
             if (tok != "-") {
-                // C = major chord, Am = minor, G7 = dominant, C2 = single bass note
-                if (tok.size() >= 2 && (tok.endsWith('m') || tok.endsWith('7'))) {
-                    QString q = tok.right(tok.endsWith('7') ? 1 : 1);
-                    e.bass = chordNotes(tok.left(tok.size() - 1), q);
+                // C = major chord, Am = minor, G7 = dominant, Cdim = diminished,
+                // Am7 = minor seventh, C2 = single bass note
+                // Suffixes are checked before the octave form, otherwise "G7"
+                // would be read as the note G in octave 7 instead of a G7 chord.
+                QString root = tok;
+                QString quality;
+                if (tok.endsWith("min7")) { root.chop(4); quality = "min7"; }
+                else if (tok.endsWith("maj7")) { root.chop(4); quality = "maj7"; }
+                else if (tok.endsWith("dim7")) { root.chop(4); quality = "dim7"; }
+                else if (tok.endsWith("dim")) { root.chop(3); quality = "dim"; }
+                else if (tok.endsWith("min")) { root.chop(3); quality = "min"; }
+                else if (tok.endsWith("maj")) { root.chop(3); quality = "maj"; }
+                else if (tok.endsWith('m')) { root.chop(1); quality = "min"; }
+                else if (tok.endsWith('7')) { root.chop(1); quality = "7"; }
+                if (!quality.isEmpty()) {
+                    e.bass = chordNotes(root, quality);
                 } else if (tok.size() >= 2 && tok.at(tok.size()-1).isDigit()) {
                     int midi = parseNoteToken(tok.left(tok.size() - 1));
-                    QString note = midiToNote(midi);
-                    int oct = tok.right(1).toInt();
-                    note = note.left(note.size() - 1) + QString::number(oct);
-                    e.bass = {note};
+                    if (midi >= 0) {
+                        QString note = midiToNote(midi);
+                        int oct = tok.right(1).toInt();
+                        note = note.left(note.size() - 1) + QString::number(oct);
+                        e.bass = {note};
+                    }
                 } else {
                     e.bass = chordNotes(tok, "maj");
                 }

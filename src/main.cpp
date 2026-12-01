@@ -70,7 +70,9 @@ int main(int argc, char *argv[]) {
             return 1;
         }
         AudioEngine audio;
-        audio.loadSamples(QString(ASSET_DIR) + "/samples");
+        QString audioErr;
+        if (!audio.init(QString(ASSET_DIR) + "/stradella_extended.sf2", &audioErr))
+            qWarning() << "audio:" << audioErr;
         QString text = readText(songFile);
         QStringList lines = text.split('\n');
         QStringList melodyTokens, bassTokens;
@@ -87,7 +89,7 @@ int main(int argc, char *argv[]) {
         
         QTemporaryDir tmp;
         if (!tmp.isValid()) return 1;
-        audio.renderWav(tmp.path() + "/audio.wav", 44100, duration + 1.0);
+        audio.renderSong(song, bpm, tmp.path() + "/audio.wav");
         
         int fps = 30;
         int frames = (int)(duration * fps);

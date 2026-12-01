@@ -1,11 +1,34 @@
 #include "audio.h"
 #include <QDir>
 #include <QFile>
+#include <QFileInfo>
 #include <QDataStream>
+#include <QSet>
 #include <QtEndian>
 #include <portaudio.h>
+#include <dlfcn.h>
 #include <cmath>
 #include <algorithm>
+#include <cstring>
+
+// Minimal FluidSynth binding: the dev headers are not installed on this box,
+// so every entry point is resolved from the runtime library at startup.
+struct FluidApi {
+    void *lib = nullptr;
+    void *(*new_fluid_settings)() = nullptr;
+    void (*delete_fluid_settings)(void *) = nullptr;
+    int (*setnum)(void *, const char *, double) = nullptr;
+    int (*setint)(void *, const char *, int) = nullptr;
+    void *(*new_fluid_synth)(void *) = nullptr;
+    int (*delete_fluid_synth)(void *) = nullptr;
+    int (*sfload)(void *, const char *, int) = nullptr;
+    int (*program_select)(void *, int, unsigned int, unsigned int, unsigned int) = nullptr;
+    int (*noteon)(void *, int, int, int) = nullptr;
+    int (*noteoff)(void *, int, int) = nullptr;
+    int (*all_sounds_off)(void *, int) = nullptr;
+    int (*write_float)(void *, int, void *, int, int, void *, int, int) = nullptr;
+    int (*set_gain)(void *, float) = nullptr;
+};
 
 static AudioEngine *g_engine = nullptr;
 
@@ -15,211 +38,289 @@ static int paCallback(const void *, void *out, unsigned long frames,
     return paContinue;
 }
 
-static int noteToMidi(const QString &n) {
-    if (n.size() < 2) return -1;
-    int idx = 0;
-    QString base = n.mid(0, 1);
-    idx = 1;
-    if (idx < n.size() && n[idx] == QChar('s')) { base += QChar('#'); idx++; }
-    int pc = 0;
-    if (base == "C") pc = 0; else if (base == "C#" || base == "Db") pc = 1;
-    else if (base == "D") pc = 2; else if (base == "D#" || base == "Eb") pc = 3;
-    else if (base == "E") pc = 4; else if (base == "F") pc = 5;
-    else if (base == "F#" || base == "Gb") pc = 6; else if (base == "G") pc = 7;
-    else if (base == "G#" || base == "Ab") pc = 8; else if (base == "A") pc = 9;
-    else if (base == "A#" || base == "Bb") pc = 10; else if (base == "B") pc = 11;
-    else return -1;
-    int octave = n.mid(idx).toInt();
-    return 12 * (octave + 1) + pc;
+// Stradella 120 wheel: the SoundFont stores its sample rows in this order
+// (Bbb, Fb, Cb, Gb, Db, Ab, Eb, Bb, F, C, G, D, A, E, B, F#, C#, G#, D#, A#).
+// pitch class -> index inside a 20-button row
+static int wheelIndex(int pc) {
+    static const int tbl[12] = {9, 4, 11, 6, 1, 8, 3, 10, 5, 0, 7, 2};
+    return tbl[((pc % 12) + 12) % 12];
 }
 
-static bool readWav(const QString &path, std::vector<float> &out, int *rate) {
-    QFile f(path);
-    if (!f.open(QIODevice::ReadOnly)) return false;
-    QByteArray d = f.readAll();
-    if (d.size() < 44 || !d.startsWith("RIFF")) return false;
-    const char *p = d.constData();
-    int pos = 12;
-    int channels = 1, bits = 16, sampleRate = 44100;
-    QByteArray pcm;
-    while (pos + 8 <= d.size()) {
-        QString id = QString::fromLatin1(p + pos, 4);
-        quint32 len = qFromLittleEndian<quint32>((const uchar *)p + pos + 4);
-        int dataPos = pos + 8;
-        if (id == "fmt ") {
-            const uchar *q = (const uchar *)p + dataPos;
-            channels = qFromLittleEndian<quint16>(q + 2);
-            sampleRate = qFromLittleEndian<quint32>(q + 4);
-            bits = qFromLittleEndian<quint16>(q + 14);
-        } else if (id == "data") {
-            pcm = QByteArray(p + dataPos, len);
-        }
-        pos = dataPos + len + (len % 2);
+// Keyboard samples only cover F2..A5, so out-of-range notes move by octaves.
+static int melodyKeyFor(int midi) {
+    while (midi < 41) midi += 12;
+    while (midi > 81) midi -= 12;
+    return midi;
+}
+
+static int bassKeyFor(const QString &kind, const QString &root) {
+    int pc = Theory::noteToMidi(root);
+    if (pc < 0) return -1;
+    int start = 48;                       // major chord row
+    if (kind == "bass") start = 28;       // single bass notes
+    else if (kind == "min" || kind == "min7") start = 68;
+    else if (kind == "7" || kind == "dom7") start = 88;
+    else if (kind == "dim" || kind == "dim7") start = 108;
+    return start + wheelIndex(pc % 12);
+}
+
+static QString classifyBassNotes(const QStringList &notes) {
+    if (notes.size() < 2) return "bass";
+    int root = Theory::noteToMidi(notes.first());
+    if (root < 0) return "bass";
+    QSet<int> rel;
+    for (const QString &n : notes) {
+        int m = Theory::noteToMidi(n);
+        if (m >= 0) rel.insert(((m - root) % 12 + 12) % 12);
     }
-    if (pcm.isEmpty() || bits != 16) return false;
-    int frames = pcm.size() / (2 * channels);
-    out.resize(frames);
-    const uchar *q = (const uchar *)pcm.constData();
-    for (int i = 0; i < frames; ++i) {
-        float sum = 0;
-        for (int c = 0; c < channels; ++c) {
-            qint16 v = qFromLittleEndian<qint16>(q + (i * channels + c) * 2);
-            sum += v;
-        }
-        out[i] = sum / (32768.f * channels);
+    if (rel.contains(10) && rel.contains(3)) return "min7";
+    if (rel.contains(10)) return "7";
+    if (rel.contains(6)) return "dim";
+    if (rel.contains(3)) return "min";
+    return "maj";
+}
+
+struct SchedEvent { long long frame; int chan; int key; int vel; bool on; };
+
+AudioEngine::AudioEngine() = default;
+
+AudioEngine::~AudioEngine() {
+    stopLive();
+    if (m_synth && m_api && m_api->delete_fluid_synth) m_api->delete_fluid_synth(m_synth);
+    m_synth = nullptr;
+    if (m_settings && m_api && m_api->delete_fluid_settings) m_api->delete_fluid_settings(m_settings);
+    m_settings = nullptr;
+    if (m_api && m_api->lib) dlclose(m_api->lib);
+    delete m_api;
+    m_api = nullptr;
+}
+
+bool AudioEngine::init(const QString &soundFont, QString *error) {
+    if (m_synth) return true;
+    m_api = new FluidApi();
+    const char *candidates[] = {"libfluidsynth.so.3", "libfluidsynth.so.2",
+                                "libfluidsynth.so", nullptr};
+    for (int i = 0; candidates[i] && !m_api->lib; ++i)
+        m_api->lib = dlopen(candidates[i], RTLD_NOW | RTLD_LOCAL);
+    if (!m_api->lib) {
+        if (error) *error = QString("libfluidsynth not found (%1)").arg(dlerror());
+        return false;
     }
-    *rate = sampleRate;
+    auto sym = [this](const char *name) { return dlsym(m_api->lib, name); };
+    m_api->new_fluid_settings = (void *(*)())sym("new_fluid_settings");
+    m_api->delete_fluid_settings = (void (*)(void *))sym("delete_fluid_settings");
+    m_api->setnum = (int (*)(void *, const char *, double))sym("fluid_settings_setnum");
+    m_api->setint = (int (*)(void *, const char *, int))sym("fluid_settings_setint");
+    m_api->new_fluid_synth = (void *(*)(void *))sym("new_fluid_synth");
+    m_api->delete_fluid_synth = (int (*)(void *))sym("delete_fluid_synth");
+    m_api->sfload = (int (*)(void *, const char *, int))sym("fluid_synth_sfload");
+    m_api->program_select = (int (*)(void *, int, unsigned int, unsigned int, unsigned int))
+            sym("fluid_synth_program_select");
+    m_api->noteon = (int (*)(void *, int, int, int))sym("fluid_synth_noteon");
+    m_api->noteoff = (int (*)(void *, int, int))sym("fluid_synth_noteoff");
+    m_api->all_sounds_off = (int (*)(void *, int))sym("fluid_synth_all_sounds_off");
+    m_api->write_float = (int (*)(void *, int, void *, int, int, void *, int, int))
+            sym("fluid_synth_write_float");
+    m_api->set_gain = (int (*)(void *, float))sym("fluid_synth_set_gain");
+    if (!m_api->new_fluid_settings || !m_api->new_fluid_synth || !m_api->sfload ||
+        !m_api->noteon || !m_api->noteoff || !m_api->write_float) {
+        if (error) *error = "libfluidsynth is missing required symbols";
+        return false;
+    }
+    m_settings = m_api->new_fluid_settings();
+    if (!m_settings) {
+        if (error) *error = "new_fluid_settings failed";
+        return false;
+    }
+    if (m_api->setnum) m_api->setnum(m_settings, "synth.sample-rate", 44100.0);
+    if (m_api->setint) {
+        m_api->setint(m_settings, "synth.reverb.active", 1);
+        m_api->setint(m_settings, "synth.chorus.active", 1);
+        m_api->setint(m_settings, "synth.polyphony", 128);
+    }
+    m_synth = m_api->new_fluid_synth(m_settings);
+    if (!m_synth) {
+        if (error) *error = "new_fluid_synth failed";
+        return false;
+    }
+    if (m_api->set_gain) m_api->set_gain(m_synth, 0.9f);
+    QFileInfo info(soundFont);
+    if (!info.exists()) {
+        if (error) *error = QString("SoundFont not found: %1").arg(soundFont);
+        return false;
+    }
+    m_sfId = m_api->sfload(m_synth, soundFont.toUtf8().constData(), 1);
+    if (m_sfId < 0) {
+        if (error) *error = QString("FluidSynth could not load %1").arg(soundFont);
+        return false;
+    }
+    // channel 0: "Accordion Melody" (bank 0 / program 1) -> treble keyboard
+    // channel 1: "Stradella 120"    (bank 0 / program 0) -> bass and chord buttons
+    if (m_api->program_select) {
+        m_api->program_select(m_synth, 0, (unsigned int)m_sfId, 0, 1);
+        m_api->program_select(m_synth, 1, (unsigned int)m_sfId, 0, 0);
+    }
+    m_sfName = info.fileName();
     return true;
 }
 
-AudioEngine::~AudioEngine() { stopLive(); }
-
-bool AudioEngine::loadSamples(const QString &dir, QString *error) {
-    m_samples.clear();
-    QDir d(dir);
-    for (const QFileInfo &fi : d.entryInfoList({"*.wav"}, QDir::Files, QDir::Name)) {
-        Sample s;
-        s.name = fi.completeBaseName();
-        s.midi = noteToMidi(s.name);
-        int rate = 0;
-        if (!readWav(fi.absoluteFilePath(), s.data, &rate) || s.data.empty()) continue;
-        // resample to 44100 if needed (linear)
-        if (rate != 44100 && rate > 0) {
-            std::vector<float> rs;
-            double n = (double)s.data.size() * 44100.0 / rate;
-            rs.resize((size_t)n);
-            for (size_t i = 0; i < rs.size(); ++i) {
-                double src = (double)i * rate / 44100.0;
-                size_t a = (size_t)src;
-                if (a + 1 >= s.data.size()) a = s.data.size() - 2;
-                double f = src - a;
-                rs[i] = (float)(s.data[a] * (1 - f) + s.data[a + 1] * f);
-            }
-            s.data.swap(rs);
-        }
-        m_samples.append(s);
-    }
-    if (error && m_samples.isEmpty()) *error = "No WAV samples found in " + dir;
-    return !m_samples.isEmpty();
-}
 
 bool AudioEngine::startLive() {
-    if (m_stream) return true;
+    if (!m_synth || m_stream) return false;
     PaError err = Pa_Initialize();
     if (err != paNoError) return false;
     g_engine = this;
-    err = Pa_OpenDefaultStream(&m_stream, 0, 1, paFloat32, 44100, 256, paCallback, nullptr);
+    err = Pa_OpenDefaultStream(&m_stream, 0, 2, paFloat32, 44100, 512, paCallback, nullptr);
     if (err != paNoError) { Pa_Terminate(); m_stream = nullptr; return false; }
     err = Pa_StartStream(m_stream);
     return err == paNoError;
 }
 
 void AudioEngine::stopLive() {
-    if (m_stream) {
-        Pa_StopStream(m_stream);
-        Pa_CloseStream(m_stream);
-        m_stream = nullptr;
-        g_engine = nullptr;
-        Pa_Terminate();
-    }
+    if (!m_stream) return;
+    Pa_StopStream(m_stream);
+    Pa_CloseStream(m_stream);
+    m_stream = nullptr;
+    g_engine = nullptr;
+    Pa_Terminate();
 }
 
 void AudioEngine::noteOn(const QString &note, float velocity) {
-    int midi = noteToMidi(note);
-    if (midi < 0 || m_samples.isEmpty()) return;
-    int best = 0, bestDist = 100000;
-    for (int i = 0; i < m_samples.size(); ++i) {
-        int d = std::abs(m_samples[i].midi - midi);
-        if (d < bestDist) { bestDist = d; best = i; }
-    }
-    Voice v;
-    v.sample = best;
-    v.rate = std::pow(2.0, (midi - m_samples[best].midi) / 12.0);
-    v.velocity = velocity;
-    v.on = true;
-    v.note = note;
-    m_voices.append(v);
-    if (m_voices.size() > 48) m_voices.removeFirst();
-    m_active.insert(note, m_voices.size() - 1);
+    if (!m_synth || !m_api) return;
+    int midi = Theory::noteToMidi(note);
+    if (midi < 0) return;
+    midi = melodyKeyFor(midi);
+    int vel = (int)std::clamp(velocity * 127.f, 1.f, 127.f);
+    m_api->noteon(m_synth, 0, midi, vel);
+    m_active.insert(note, midi);
 }
 
 void AudioEngine::noteOff(const QString &note) {
+    if (!m_synth || !m_api) return;
     auto it = m_active.find(note);
     if (it == m_active.end()) return;
-    int i = it.value();
-    if (i >= 0 && i < m_voices.size()) {
-        m_voices[i].released = true;
-        m_voices[i].releasePos = m_voices[i].pos;
-    }
-    m_active.remove(note);
+    m_api->noteoff(m_synth, 0, it.value());
+    m_active.erase(it);
+}
+
+void AudioEngine::bassNoteOn(const QString &kind, const QString &root, float velocity) {
+    if (!m_synth || !m_api) return;
+    int key = bassKeyFor(kind, root);
+    if (key < 0) return;
+    int vel = (int)std::clamp(velocity * 127.f, 1.f, 127.f);
+    m_api->noteon(m_synth, 1, key, vel);
+    m_bassActive.insert(kind + "/" + root, key);
+}
+
+void AudioEngine::bassNoteOff(const QString &kind, const QString &root) {
+    if (!m_synth || !m_api) return;
+    const QString id = kind + "/" + root;
+    auto it = m_bassActive.find(id);
+    if (it == m_bassActive.end()) return;
+    m_api->noteoff(m_synth, 1, it.value());
+    m_bassActive.erase(it);
+}
+
+void AudioEngine::bassChordOn(const QStringList &notes, float velocity) {
+    if (notes.isEmpty()) return;
+    const QString kind = notes.size() == 1 ? QString("bass") : classifyBassNotes(notes);
+    bassNoteOn(kind, notes.first(), velocity);
 }
 
 void AudioEngine::allOff() {
-    for (Voice &v : m_voices) if (v.on) { v.released = true; v.releasePos = v.pos; }
+    if (m_synth && m_api) {
+        if (m_api->all_sounds_off) m_api->all_sounds_off(m_synth, -1);
+        else {
+            for (int midi : m_active) m_api->noteoff(m_synth, 0, midi);
+            for (int key : m_bassActive) m_api->noteoff(m_synth, 1, key);
+        }
+    }
     m_active.clear();
+    m_bassActive.clear();
 }
 
 void AudioEngine::process(float *out, int frames, int sampleRate) {
-    for (int i = 0; i < frames; ++i) out[i] = 0.f;
-    for (int vi = 0; vi < m_voices.size(); ++vi) {
-        Voice &v = m_voices[vi];
-        if (!v.on) continue;
-        const Sample &s = m_samples[v.sample];
-        double step = v.rate * 44100.0 / (double)sampleRate;
-        for (int i = 0; i < frames; ++i) {
-            if (v.pos >= (double)s.data.size() - 2) { v.on = false; break; }
-            size_t a = (size_t)v.pos;
-            double f = v.pos - a;
-            float val = (float)(s.data[a] * (1 - f) + s.data[a + 1] * f);
-            double age = (double)i / sampleRate;
-            float env;
-            if (v.released) {
-                double relAge = (double)i / sampleRate;
-                env = std::max(0.f, (float)(1.0 - relAge / 0.18));
-                if (env <= 0) { v.on = false; break; }
-            } else {
-                env = age < 0.008f ? (float)(age / 0.008f)
-                    : (age < 0.09f ? (float)(1.0 - 0.25 * (age - 0.008) / 0.082) : 0.75f);
-            }
-            out[i] += val * env * v.velocity * 0.32f;
-            v.pos += step;
-        }
+    Q_UNUSED(sampleRate)
+    if (!m_synth || !m_api || !m_api->write_float) {
+        std::fill(out, out + frames * 2, 0.f);
+        return;
     }
-    // remove finished voices
-    QVector<Voice> keep;
-    for (const Voice &v : m_voices) if (v.on) keep.append(v);
-    m_voices.swap(keep);
-    for (int i = 0; i < keep.size(); ++i) {
-        auto it = m_active.find(keep[i].note);
-        if (it != m_active.end()) it.value() = i;
-    }
+    m_api->write_float(m_synth, frames, out, 0, 2, out, 1, 2);
 }
 
-bool AudioEngine::renderWav(const QString &path, int sampleRate, double seconds) {
-    QFile f(path);
+bool AudioEngine::renderSong(const QVector<Theory::SongEvent> &song, int bpm,
+                             const QString &wavPath, double tailSeconds) {
+    if (!m_synth || !m_api) return false;
+    allOff();
+    const int rate = 44100;
+    const double beat = 60.0 / (bpm > 0 ? bpm : 120);
+    QVector<SchedEvent> events;
+    for (const Theory::SongEvent &e : song) {
+        long long on = (long long)(e.beat * beat * rate);
+        long long off = on + (long long)(0.9 * beat * rate);
+        for (const QString &n : e.melody) {
+            int midi = Theory::noteToMidi(n);
+            if (midi < 0) continue;
+            midi = melodyKeyFor(midi);
+            events.append({on, 0, midi, 105, true});
+            events.append({off, 0, midi, 0, false});
+        }
+        if (!e.bass.isEmpty()) {
+            QString kind = e.bass.size() == 1 ? QString("bass") : classifyBassNotes(e.bass);
+            int root = Theory::noteToMidi(e.bass.first());
+            if (root >= 0) {
+                int key = bassKeyFor(kind, Theory::midiToNote(60 + (root % 12 + 12) % 12));
+                if (key >= 0) {
+                    events.append({on, 1, key, 100, true});
+                    events.append({off, 1, key, 0, false});
+                }
+            }
+        }
+    }
+    std::sort(events.begin(), events.end(), [](const SchedEvent &a, const SchedEvent &b) {
+        if (a.frame != b.frame) return a.frame < b.frame;
+        return int(a.on) < int(b.on);
+    });
+    long long total = (events.isEmpty() ? 0 : events.last().frame) + (long long)(tailSeconds * rate);
+    if (total <= 0) total = rate;
+    QFile f(wavPath);
     if (!f.open(QIODevice::WriteOnly)) return false;
-    int frames = (int)(seconds * sampleRate);
     QByteArray header;
     QDataStream ds(&header, QIODevice::WriteOnly);
     ds.setByteOrder(QDataStream::LittleEndian);
-    ds.writeRawData("RIFF", 4); ds << (quint32)(36 + frames * 2);
-    ds.writeRawData("WAVE", 4); ds.writeRawData("fmt ", 4);
-    ds << (quint32)16 << (quint16)1 << (quint16)1 << (quint32)sampleRate
-       << (quint32)(sampleRate * 2) << (quint16)2 << (quint16)16;
-    ds.writeRawData("data", 4); ds << (quint32)(frames * 2);
+    quint32 dataBytes = (quint32)(total * 4);
+    ds.writeRawData("RIFF", 4);
+    ds << (quint32)(36 + dataBytes);
+    ds.writeRawData("WAVE", 4);
+    ds.writeRawData("fmt ", 4);
+    ds << (quint32)16 << (quint16)1 << (quint16)2 << (quint32)rate
+       << (quint32)(rate * 4) << (quint16)4 << (quint16)16;
+    ds.writeRawData("data", 4);
+    ds << dataBytes;
     f.write(header);
-    const int block = 4096;
-    QVector<float> buf(block);
-    for (int done = 0; done < frames; done += block) {
-        int n = std::min(block, frames - done);
-        process(buf.data(), n, sampleRate);
-        QByteArray pcm;
-        for (int i = 0; i < n; ++i) {
+    const int block = 1024;
+    QVector<float> buf(block * 2);
+    QByteArray pcm;
+    int next = 0;
+    for (long long done = 0; done < total; done += block) {
+        int n = (int)std::min<long long>(block, total - done);
+        while (next < events.size() && events[next].frame <= done) {
+            const SchedEvent &ev = events[next++];
+            if (ev.on) m_api->noteon(m_synth, ev.chan, ev.key, ev.vel);
+            else m_api->noteoff(m_synth, ev.chan, ev.key);
+        }
+        m_api->write_float(m_synth, n, buf.data(), 0, 2, buf.data(), 1, 2);
+        pcm.resize(n * 4);
+        char *out = pcm.data();
+        for (int i = 0; i < n * 2; ++i) {
             float v = std::clamp(buf[i], -1.f, 1.f);
             qint16 s = (qint16)(v * 32767);
-            pcm.append((const char *)&s, 2);
+            out[i * 2] = char(s & 0xff);
+            out[i * 2 + 1] = char((s >> 8) & 0xff);
         }
         f.write(pcm);
     }
+    f.close();
+    allOff();
     return true;
 }

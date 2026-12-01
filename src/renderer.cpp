@@ -1,4 +1,8 @@
 #include "renderer.h"
+#include "theory.h"
+#ifndef ASSET_DIR
+#define ASSET_DIR "assets"
+#endif
 #include <QPainter>
 #include <QPen>
 #include <QColor>
@@ -189,8 +193,11 @@ bool Renderer::loadModel(const QString &path, QString *error) {
         if (error) *error = "Cannot load base image: " + path;
         return false;
     }
-    // Load key polygons from key_map.json
-    QFile kmFile("assets/key_map.json");
+    // Load key polygons from key_map.json. The path must not depend on the
+    // working directory, otherwise launching the binary from anywhere else
+    // silently disables every highlight.
+    QFile kmFile(QString(ASSET_DIR) + "/key_map.json");
+    if (!kmFile.exists()) kmFile.setFileName("assets/key_map.json");
     if (kmFile.open(QIODevice::ReadOnly)) {
         QJsonDocument doc = QJsonDocument::fromJson(kmFile.readAll());
         QJsonObject kmRoot = doc.object();
@@ -232,7 +239,7 @@ bool Renderer::loadModel(const QString &path, QString *error) {
                 }
             }
             if (!poly.isEmpty()) {
-                m_bassPoly[bj.value("name").toString()] = poly;
+                m_bassPoly[bj.value("name").toString()].append(poly);
             }
         }
     }
@@ -241,9 +248,30 @@ bool Renderer::loadModel(const QString &path, QString *error) {
     return true;
 }
 
+// The drawn keyboard covers C1..B3 plus F4..A4, so a note that is not on the
+// image is folded to the nearest octave that is actually there. Without this
+// nothing lights up for the most common melody notes (C4, D4, E4 ...).
+QString Renderer::displayNameFor(const QString &note) const {
+    if (m_keyPoly.contains(note)) return note;
+    const int midi = Theory::noteToMidi(note);
+    if (midi < 0) return QString();
+    for (int d = 1; d <= 4; ++d) {
+        const QString down = Theory::midiToNote(midi - 12 * d);
+        if (m_keyPoly.contains(down)) return down;
+        const QString up = Theory::midiToNote(midi + 12 * d);
+        if (m_keyPoly.contains(up)) return up;
+    }
+    return QString();
+}
+
 void Renderer::setActiveNotes(const QSet<QString> &notes) {
-    if (m_activeNotes != notes) {
-        m_activeNotes = notes;
+    QSet<QString> mapped;
+    for (const QString &n : notes) {
+        const QString d = displayNameFor(n);
+        if (!d.isEmpty()) mapped.insert(d);
+    }
+    if (m_activeNotes != mapped) {
+        m_activeNotes = mapped;
         update();
     }
 }
@@ -337,8 +365,10 @@ void Renderer::renderScene(QPainter &p) const {
 
     // Bass buttons
     for (const QString &b : m_activeBass) {
-        if (m_bassPoly.contains(b)) {
-            QPolygonF poly = scalePoly(m_bassPoly.value(b), width() / 1600.0, height() / 900.0);
+        const QVector<QPolygonF> raw = m_bassPoly.value(b);
+        for (const QPolygonF &src : raw) {
+            QPolygonF poly = scalePoly(src, width() / 1600.0, height() / 900.0);
+            if (poly.size() < 3) continue;
             // Draw glow
             QPolygonF glow;
             QRectF r = poly.boundingRect();
@@ -357,6 +387,17 @@ void Renderer::renderScene(QPainter &p) const {
             p.setPen(Qt::NoPen);
             p.setBrush(QColor(15, 30, 50, 25));
             p.drawPolygon(shadow);
+            // Solid tint: without it the pressed button is invisible on the model
+            QRectF br = poly.boundingRect();
+            p.setRenderHint(QPainter::Antialiasing);
+            p.setClipRegion(QRegion(QPolygon(poly.toPolygon())));
+            QLinearGradient grad(QPointF(br.left(), br.top()), QPointF(br.left(), br.bottom()));
+            grad.setColorAt(0.0, QColor(255, 208, 128, 155));
+            grad.setColorAt(1.0, QColor(255, 168, 64, 215));
+            p.setBrush(QBrush(grad));
+            p.setPen(QPen(QColor(255, 238, 205, 195), 1.2));
+            p.drawPolygon(poly);
+            p.setClipping(false);
         }
     }
 }

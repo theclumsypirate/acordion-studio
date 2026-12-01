@@ -2,43 +2,37 @@
 #include <QString>
 #include <QVector>
 #include <QHash>
-#include <vector>
+#include <QSet>
+#include "theory.h"
 
-struct Sample {
-    QString name;
-    int midi = 0;
-    std::vector<float> data;
-};
-
-struct Voice {
-    int sample = -1;
-    double pos = 0.0;
-    double rate = 1.0;
-    float gain = 0.f;
-    float velocity = 1.f;
-    bool on = false;
-    bool released = false;
-    double releasePos = 0.0;
-    QString note;
-};
+struct FluidApi;
 
 class AudioEngine {
 public:
+    AudioEngine();
     ~AudioEngine();
-    bool loadSamples(const QString &dir, QString *error = nullptr);
+    bool init(const QString &soundFont, QString *error = nullptr);
+    bool ready() const { return m_synth != nullptr; }
+    QString soundFontName() const { return m_sfName; }
     bool startLive();
     void stopLive();
-    void noteOn(const QString &note, float velocity = 1.f);
+    void noteOn(const QString &note, float velocity = 0.9f);
     void noteOff(const QString &note);
+    void bassNoteOn(const QString &kind, const QString &root, float velocity = 0.9f);
+    void bassNoteOff(const QString &kind, const QString &root);
+    void bassChordOn(const QStringList &notes, float velocity = 0.8f);
     void allOff();
     void process(float *out, int frames, int sampleRate);
-    bool renderWav(const QString &path, int sampleRate, double seconds);
-    bool hasSamples() const { return !m_samples.isEmpty(); }
-    int sampleCount() const { return m_samples.size(); }
+    bool renderSong(const QVector<Theory::SongEvent> &song, int bpm,
+                    const QString &wavPath, double tailSeconds = 2.0);
 
 private:
-    QVector<Sample> m_samples;
-    QVector<Voice> m_voices;
-    QHash<QString, int> m_active;
+    FluidApi *m_api = nullptr;
+    void *m_settings = nullptr;
+    void *m_synth = nullptr;
     void *m_stream = nullptr;
+    int m_sfId = -1;
+    QString m_sfName;
+    QHash<QString, int> m_active;
+    QHash<QString, int> m_bassActive;
 };

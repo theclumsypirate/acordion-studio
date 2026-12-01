@@ -15,6 +15,7 @@ public:
 
     bool loadModel(const QString &path, QString *error = nullptr);
     void setActiveNotes(const QSet<QString> &notes);
+    QString displayNameFor(const QString &note) const;
     QSet<QString> activeNotes() const;
     void setActiveBass(const QSet<QString> &notes);
     void setSqueeze(float v);
@@ -31,7 +32,10 @@ private:
     void renderScene(QPainter &p) const;
 
     QImage m_baseImg;
-    QHash<QString, QPolygonF> m_keyPoly, m_bassPoly, m_blackKeyPoly;
+    QHash<QString, QPolygonF> m_keyPoly, m_blackKeyPoly;
+    // Stradella labels repeat (the wheel covers 20 columns with 12 names), so
+    // every label can own more than one button on the image.
+    QHash<QString, QVector<QPolygonF>> m_bassPoly;
     QSet<QString> m_activeNotes, m_activeBass;
     float m_squeeze = 1.0f;
     QMatrix4x4 m_view, m_projection;
