@@ -4,6 +4,8 @@ A small Qt 6 accordion studio: write the melody and the bass line of a song,
 press **Play** and watch the keys light up on the instrument. The same song can
 be exported to a video with real SoundFont audio.
 
+<img src="docs/GUI_screen.png" alt="GUI Interface Preview" width="70%">
+
 ## Documentation
 
 * [Song format](docs/song-format.md) - melody and bass tokens, labels, tempo.
