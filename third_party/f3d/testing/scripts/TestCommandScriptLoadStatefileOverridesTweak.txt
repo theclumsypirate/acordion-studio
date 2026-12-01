@@ -1,2 +1,0 @@
-set render.background.color 1,0,0
-load_statefile statefiles/test_statefile.json

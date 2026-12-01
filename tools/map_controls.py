@@ -91,7 +91,7 @@ for node in DOC["nodes"]:
 allp = np.vstack(pos_all)
 mn, mx = allp.min(0), allp.max(0)
 center = (mn + mx) / 2
-# camera identical to the F3D render used for f3d_bundled_test.png
+# camera identical to the render used for the front picture
 eye = np.array([float(v) for v in args.cam_pos.split(',')])
 target = np.array([float(v) for v in args.cam_target.split(',')])
 f = (target - eye) / np.linalg.norm(target - eye)
@@ -167,7 +167,7 @@ for node in DOC["nodes"]:
         for c in components(p):
             c["mat"] = mat
             key_parts.append(c)
-# exact 2-D silhouette of every key in the fixed F3D camera
+# exact 2-D silhouette of every key in the fixed camera
 for c in key_parts:
     pts = np.array([project_keys(v) for v in c["verts"]], dtype=np.float32)
     c["poly"] = cv2.convexHull(pts).reshape(-1, 2)
@@ -256,7 +256,7 @@ if os.path.exists(RENDER):
     report["white_keys"] = sum(any(abs(py - q) < 12 for q in peaks) for px, py in white_proj)
     # Bass centres stay EXACTLY at the 3-D centres of the .blend button
     # geometry (grid clustering).  OpenCV is only used to verify that each
-    # centre lands on a visible button in the fixed F3D camera.
+    # centre lands on a visible button in the fixed camera.
     approx = np.array([project_bass(b["center"]) for b in buttons])
     bx1, bx2 = int(approx[:, 0].min()) - 30, int(approx[:, 0].max()) + 30
     by1, by2 = int(approx[:, 1].min()) - 30, int(approx[:, 1].max()) + 30

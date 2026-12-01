@@ -1,17 +1,17 @@
 #!/bin/sh
-# Native Qt GUI. Works with both the in-tree build (./acordeon-qt)
-# and an out-of-source build (./build/acordeon-qt).
+# Native Qt GUI. Works with both the in-tree build (./acordion-qt)
+# and an out-of-source build (./build/acordion-qt).
 cd "$(dirname "$0")/.." || exit 1
 
 BIN=""
-for candidate in ./build/acordeon-qt ./acordeon-qt; do
+for candidate in ./build/acordion-qt ./acordion-qt; do
     if [ -x "$candidate" ]; then
         BIN="$candidate"
         break
     fi
 done
 if [ -z "$BIN" ]; then
-    echo "acordeon-qt is not built yet. Run: make acordeon-qt" >&2
+    echo "acordion-qt is not built yet. Run: make acordion-qt" >&2
     exit 1
 fi
 

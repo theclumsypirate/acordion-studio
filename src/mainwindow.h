@@ -2,6 +2,7 @@
 #include <QMainWindow>
 #include <QPlainTextEdit>
 #include <QPushButton>
+#include <QSpinBox>
 #include <QLabel>
 #include <QTimer>
 #include <QSet>
@@ -41,6 +42,7 @@ private:
     QWidget *buildBassPage();
     QWidget *buildSettingsPage();
     void setStatus(const QString &text, const QColor &dot = QColor());
+    int songBpm() const;
     void highlightBass(const QSet<int> &ids);
     void setActiveBassIds(const QSet<int> &ids);
     QSet<int> bassIdsForLabels(const QSet<QString> &labels) const;
@@ -49,6 +51,7 @@ private:
     AudioEngine m_audio;
     QPlainTextEdit *m_melody = nullptr;
     QPlainTextEdit *m_bassLine = nullptr;
+    QSpinBox *m_bpm = nullptr;
     Fluent::PushButton *m_play = nullptr;
     Fluent::PushButton *m_stop = nullptr;
     Fluent::PushButton *m_export = nullptr;

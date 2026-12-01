@@ -1,2 +1,0 @@
-set_reader_option VDB.downsampling_factor 0.2
-reload_current_file_group

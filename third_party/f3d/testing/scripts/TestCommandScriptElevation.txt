@@ -1,3 +1,0 @@
-elevation_camera 90
-toggle ui.scalar_bar
-print_scene_info

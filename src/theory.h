@@ -111,8 +111,18 @@ struct SongEvent { double beat; QStringList melody; QStringList bass; };
 
 inline QVector<SongEvent> parseSong(const QString &melodyLine, const QString &bassLine, double bpm = 120) {
     Q_UNUSED(bpm)
-    QStringList m = melodyLine.split(QRegularExpression("\\s+"), Qt::SkipEmptyParts);
-    QStringList b = bassLine.split(QRegularExpression("\\s+"), Qt::SkipEmptyParts);
+    // The song may be written with the labels shown in the README ("Melodie:" /
+    // "Bas:"), so drop a leading label before the tokens are read instead of
+    // turning it into a rest.
+    static const QRegularExpression labelRe(
+        QStringLiteral("^(?:melodie|melody|mel|bas|bass)\\s*:"),
+        QRegularExpression::CaseInsensitiveOption);
+    QString melLine = melodyLine.trimmed();
+    QString basLine = bassLine.trimmed();
+    melLine.remove(labelRe);
+    basLine.remove(labelRe);
+    QStringList m = melLine.split(QRegularExpression("\\s+"), Qt::SkipEmptyParts);
+    QStringList b = basLine.split(QRegularExpression("\\s+"), Qt::SkipEmptyParts);
     // Remove bar-line separators so they don't create empty/unplayable steps
     m.removeAll("|");
     b.removeAll("|");

@@ -26,7 +26,7 @@ base = cv2.imread(a.base, cv2.IMREAD_UNCHANGED)
 H, W = base.shape[:2]
 img = base.copy()
 
-# camera of the fixed F3D view (dist 11, target -0.82,-0.11,0.33)
+# camera of the fixed view (dist 11, target -0.82,-0.11,0.33)
 cx, cy, cz, dist = -0.82, -0.11, 0.33, 11.0
 ex, ey, ez = cx, cy, cz + dist
 fo = 1 / math.tan(math.radians(30) / 2)

@@ -43,7 +43,7 @@ int main(int argc, char **argv) {
         else if (a == "--pitch" && i + 1 < argc) pitch = QString(argv[++i]).toFloat();
         else if (a == "--dist" && i + 1 < argc) dist = QString(argv[++i]).toFloat();
         else if (a == "--help") {
-            printf("Usage: acordeon-capture --song file --out video.webm [--bpm 120] [--width 1280] [--height 720] [--fps 30]\n");
+            printf("Usage: acordion-capture --song file --out video.webm [--bpm 120] [--width 1280] [--height 720] [--fps 30]\n");
             return 0;
         }
     }

@@ -1,8 +1,0 @@
-[
-  {
-    "match-type": "glob",
-    "options": {
-      "anti-aliasing": "fxaa"
-    }
-  }
-]

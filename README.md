@@ -1,52 +1,44 @@
-# acordeon-cli-fast
+# Acordion Studio
 
-Fast CLI tool for generating accordion videos with Synthesia-style key highlighting and audio via FluidSynth SF2.
+A small Qt 6 accordion studio: write the melody and the bass line of a song,
+press **Play** and watch the keys light up on the instrument. The same song can
+be exported to a video with real SoundFont audio.
 
-## Usage
+## Song format
 
-```bash
-./build/src/cli_fast/acordeon-cli-fast --song song.txt --out output.mp4
+One token per beat. `|` only separates measures and is ignored.
+
+```text
+Melodie: E3 E3 F3 G3 G3 F3 E3 D3 C3 C3 D3 E3 E3 D3 D3 E3 E3 F3 G3 G3 F3 E3 D3 C3 C3 D3 E3 D3 C3 C3
+Bas: Cmaj Gmaj Cmaj Gmaj Cmaj Gmaj Cmaj Gmaj Cmaj Gmaj Cmaj Gmaj Cmaj Gmaj Cmaj Gmaj Cmaj Gmaj
 ```
 
-## Song Format
+* `Melodie:` starts the melody line and `Bas:` the bass line; both labels are
+  optional, the two boxes in the app already know which is which.
+* **Melody** - one note per beat: `C3`, `F#4`, `Bb2` or the solfege names
+  `do re mi fa sol la si`, with an optional octave (`do5`).
+* **Bass** - one Stradella chord label per beat: `C`, `Am`, `G7`, `Cmaj`,
+  `Dmin`, `Fdim`, `Bbmin7`; `-` keeps the beat silent.
+* **TEMPO** in the app sets the speed (default 120 BPM).
 
-Melodie: do mi sol do5 | mi sol do5 re mi re do;
-Bas: C - G C | - G C G C
+## Run the GUI
 
-- **Melody**: Notes separated by spaces, `|` divides measures
-- **Bass**: Chord labels (C, G, Am, C7, etc.) separated by spaces, `|` divides measures
+Dependencies: a C++17 compiler, CMake, Qt 6 (Core, Gui, Widgets, OpenGL),
+PortAudio, OpenCV, EGL/GL development files, the FluidSynth runtime
+(`libfluidsynth.so.3`) and FFmpeg on `PATH` for video export.
 
-## Controls (in GUI)
+```bash
+sudo apt install build-essential cmake qt6-base-dev portaudio19-dev libportaudio2 \
+                 libopencv-dev libegl-dev libgl-dev libfluidsynth3 ffmpeg
+cmake -B build
+cmake --build build -j
+./build/acordion-qt          # or: tools/run-gui.sh
+```
 
-- `--song` / `-s`: Song file path (required)
-- `--out` / `-o`: Output MP4 file path (default: `accordion.mp4`)
-- `--bpm`: Beats per minute (default: 120)
-- `--fps`: Frames per second (default: 8)
-- `--width`: Video width in pixels (default: 1280)
-- `--height`: Video height in pixels (default: 720)
+## License
 
-## Bass Chord Mapping
+The code is MIT licensed, (c) theclumsypirate. The 3D model is CC BY 3.0 and
+must keep the credit to the author of <https://blendswap.com/blend/17099>; the
+SoundFonts are CC BY-NC 4.0 (non-commercial only). Details in `LICENSE` and
+`third_party/accordion-model/LICENSE.md`.
 
-The application maps bass chord tokens to SF2 Program 0 keys using the Stradella bass layout:
-
-| Token | MIDI Note | Chord Type |
-|-------|-----------|------------|
-| `C` | 38 | Major |
-| `G` | 37 | Major |
-| `Am` | 69 | Minor |
-| `C7` | 71 | 7th |
-| `Cdim` | 74 | Dim7 |
-
-Bass range: MIDI 28-47 (Stradella 120 buttons)
-
-## Audio
-
-- **SoundFont**: `assets/stradella_extended.sf2` (CC BY NC)
-- **Presets**: Channel 0 = Program 1 (Accordion Melody), Channel 1 = Program 0 (Stradella 120)
-- **No piano fallback**: `if (!fluidOk) return 1;` kills program on failure
-
-## Output
-
-- **Video**: 1280×720, 8fps, PNG-based frame sequence
-- **Audio**: FluidSynth rendered, muxed with MP4 video
-- **Frames**: 44 fresh frames per run (stale-frame bug fixed)

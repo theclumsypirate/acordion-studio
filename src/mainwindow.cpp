@@ -27,19 +27,22 @@
 #define ASSET_DIR "assets"
 #endif
 
-// The song plays at a fixed tempo; the transport tick follows it.
-static const int kSongBpm = 120;
-
 #include "renderer.h"
 #include "audio.h"
 #include "theory.h"
 
 MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
-    setWindowTitle("Acordeon Studio");
+    setWindowTitle("Acordion Studio");
     resize(1560, 960);
     setMinimumSize(1180, 720);
 
-    QSettings settings("Acordeon", "Studio");
+    QSettings settings("Acordion", "Studio");
+    // Earlier builds stored everything under the old "acordeon" spelling; bring
+    // those values over once so the look does not reset.
+    if (!settings.contains("appearance/dark")) {
+        QSettings legacy("Acordeon", "Studio");
+        for (const QString &key : legacy.allKeys()) settings.setValue(key, legacy.value(key));
+    }
     const bool dark = settings.value("appearance/dark", true).toBool();
     const QString accentHex = settings.value("appearance/accent", "#4F9DFF").toString();
 
@@ -114,7 +117,7 @@ QWidget *MainWindow::buildSidebar() {
 
     QVBoxLayout *names = new QVBoxLayout;
     names->setSpacing(1);
-    QLabel *title = new QLabel("Acordeon", side);
+    QLabel *title = new QLabel("Acordion", side);
     title->setObjectName("brand");
     QLabel *tag = new QLabel("STUDIO", side);
     tag->setObjectName("brandSub");
@@ -230,25 +233,52 @@ QWidget *MainWindow::buildPerformPage() {
     s->setSpacing(8);
     QLabel *songTitle = new QLabel("Song", song);
     songTitle->setObjectName("h2");
+    QLabel *songHint = new QLabel("One token per beat \u00b7 a label such as Melodie: or Bas: is optional", song);
+    songHint->setObjectName("sub");
+    songHint->setWordWrap(true);
     s->addWidget(songTitle);
+    s->addWidget(songHint);
     s->addSpacing(2);
     QLabel *melLabel = new QLabel("MELODY", song);
     melLabel->setObjectName("field");
     s->addWidget(melLabel);
     m_melody = new QPlainTextEdit(song);
-    m_melody->setPlainText("do mi sol do5 | mi sol do5 re mi re do");
-    m_melody->setFixedHeight(74);
-    m_melody->setPlaceholderText("do re mi fa sol la si");
+    m_melody->setPlainText("Melodie: E3 E3 F3 G3 G3 F3 E3 D3 C3 C3 D3 E3 E3 D3 D3 "
+                           "E3 E3 F3 G3 G3 F3 E3 D3 C3 C3 D3 E3 D3 C3 C3");
+    m_melody->setFixedHeight(88);
+    m_melody->setPlaceholderText("do re mi fa sol la si  \u00b7  E3 F3 G3");
     s->addWidget(m_melody);
     s->addSpacing(6);
     QLabel *bassLabel = new QLabel("BASS", song);
     bassLabel->setObjectName("field");
     s->addWidget(bassLabel);
     m_bassLine = new QPlainTextEdit(song);
-    m_bassLine->setPlainText("C  -  G  C  | -  G C G C");
-    m_bassLine->setFixedHeight(74);
-    m_bassLine->setPlaceholderText("C G Am F");
+    m_bassLine->setPlainText("Bas: Cmaj Gmaj Cmaj Gmaj Cmaj Gmaj Cmaj Gmaj "
+                             "Cmaj Gmaj Cmaj Gmaj Cmaj Gmaj Cmaj Gmaj Cmaj Gmaj");
+    m_bassLine->setFixedHeight(88);
+    m_bassLine->setPlaceholderText("C G Am F  \u00b7  Cmaj Gmaj");
     s->addWidget(m_bassLine);
+
+    s->addSpacing(6);
+    QHBoxLayout *tempoRow = new QHBoxLayout;
+    tempoRow->setSpacing(10);
+    QLabel *tempoLabel = new QLabel("TEMPO", song);
+    tempoLabel->setObjectName("field");
+    m_bpm = new QSpinBox(song);
+    m_bpm->setRange(40, 240);
+    m_bpm->setSingleStep(4);
+    m_bpm->setSuffix(" BPM");
+    m_bpm->setFixedWidth(108);
+    m_bpm->setAlignment(Qt::AlignCenter);
+    m_bpm->setValue(qBound(40, QSettings("Acordion", "Studio").value("song/bpm", 120).toInt(), 240));
+    connect(m_bpm, &QSpinBox::valueChanged, this, [this](int value) {
+        QSettings("Acordion", "Studio").setValue("song/bpm", value);
+        if (m_timer.isActive()) m_timer.start(60000 / songBpm());
+    });
+    tempoRow->addWidget(tempoLabel);
+    tempoRow->addWidget(m_bpm);
+    tempoRow->addStretch(1);
+    s->addLayout(tempoRow);
     s->addStretch(1);
     rv->addWidget(song, 1);
 
@@ -455,7 +485,7 @@ void MainWindow::setDarkTheme(bool dark) {
         m_darkSwitch->setChecked(dark);
         m_darkSwitch->blockSignals(false);
     }
-    QSettings("Acordeon", "Studio").setValue("appearance/dark", dark);
+    QSettings("Acordion", "Studio").setValue("appearance/dark", dark);
     if (m_renderer) m_renderer->update();
     update();
 }
@@ -464,7 +494,7 @@ void MainWindow::pickAccent(const QColor &color) {
     Fluent::setAccent(color);
     for (Fluent::ColorChip *chip : m_chips)
         chip->setSelected(chip->color().rgb() == color.rgb());
-    QSettings("Acordeon", "Studio").setValue("appearance/accent", color.name());
+    QSettings("Acordion", "Studio").setValue("appearance/accent", color.name());
     if (m_statusBadge) m_statusBadge->setDotColor(Fluent::accent());
     if (m_renderer) m_renderer->update();
     update();
@@ -475,7 +505,7 @@ void MainWindow::pickKeyHighlight(const QColor &color) {
     m_renderer->setKeyHighlight(color);
     for (Fluent::ColorChip *chip : m_keyChips)
         chip->setSelected(chip->color().rgb() == color.rgb());
-    QSettings("Acordeon", "Studio").setValue("appearance/keyHighlight", color.name());
+    QSettings("Acordion", "Studio").setValue("appearance/keyHighlight", color.name());
 }
 
 void MainWindow::pickBassHighlight(const QColor &color) {
@@ -483,13 +513,17 @@ void MainWindow::pickBassHighlight(const QColor &color) {
     m_renderer->setBassHighlight(color);
     for (Fluent::ColorChip *chip : m_bassChips)
         chip->setSelected(chip->color().rgb() == color.rgb());
-    QSettings("Acordeon", "Studio").setValue("appearance/bassHighlight", color.name());
+    QSettings("Acordion", "Studio").setValue("appearance/bassHighlight", color.name());
 }
 
 void MainWindow::setStatus(const QString &text, const QColor &dot) {
     if (!m_statusBadge) return;
     m_statusBadge->setText(text);
     m_statusBadge->setDotColor(dot.isValid() ? dot : Fluent::accent());
+}
+
+int MainWindow::songBpm() const {
+    return m_bpm ? m_bpm->value() : 120;
 }
 
 void MainWindow::highlightBass(const QSet<int> &ids) {
@@ -590,7 +624,7 @@ void MainWindow::play() {
     stop();
     m_song = Theory::parseSong(m_melody->toPlainText(), m_bassLine->toPlainText());
     m_step = 0;
-    m_timer.start(60000 / kSongBpm);
+    m_timer.start(60000 / songBpm());
     setStatus("Playing…");
 }
 
@@ -606,7 +640,7 @@ void MainWindow::tick() {
     for (const QString &l : Theory::bassLabelsForNotes(e.bass)) bassLabels.insert(l);
     setActiveBassIds(bassIdsForLabels(bassLabels));
     const int gate = m_gate;
-    QTimer::singleShot((int)(60000 / kSongBpm * 0.85), this, [this, gate]() {
+    QTimer::singleShot((int)(60000 / songBpm() * 0.85), this, [this, gate]() {
         if (gate != m_gate) return;   // a newer run (or Stop) owns the keyboard now
         m_audio.allOff();
         this->m_renderer->setActiveNotes({});
@@ -629,7 +663,7 @@ void MainWindow::exportVideo() {
     QApplication::processEvents();
     QTemporaryDir tmp;
     if (!tmp.isValid()) return;
-    const int bpm = kSongBpm;
+    const int bpm = songBpm();
     const double beatSec = 60.0 / bpm;
     if (m_song.isEmpty())
         m_song = Theory::parseSong(m_melody->toPlainText(), m_bassLine->toPlainText(), bpm);

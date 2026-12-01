@@ -1,6 +1,6 @@
 MIT License
 
-Copyright (c) 2026 theclumsypirate (Acordeon Studio)
+Copyright (c) 2026 theclumsypirate (Acordion Studio)
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
@@ -24,18 +24,22 @@ SOFTWARE.
 Third-party components
 -------------------------------------------------------------------------------
 
-This project bundles/uses third-party software which is NOT covered by the MIT
-license above:
+The MIT license above covers the source code of this repository (the Qt
+application, CMake files and helper scripts). The assets below keep their own
+licenses and are NOT MIT:
 
-* F3D (https://github.com/f3d-app/f3d) - BSD 3-Clause license.
-  The complete, unmodified source tree is included in third_party/f3d/.
-  Its original license file is third_party/f3d/LICENSE.md and all copyright
-  headers in those source files are preserved unchanged.
-  Third-party dependency licenses are listed in
-  third_party/f3d/THIRD_PARTY_LICENSES.md (this includes VTK and others).
-* Qt6, PortAudio, EGL/OpenGL and VTK system libraries remain under their own
-  respective licenses.
+* assets/acordion-closed.glb - the accordion 3D model "Accordion" by the author
+  of https://blendswap.com/blend/17099, published on Blend Swap and released
+  under Creative Commons Attribution 3.0 (CC BY 3.0).
+  Credit to that author must be kept in copies and derivative works; the full
+  notice is in third_party/accordion-model/LICENSE.md.
+* assets/stradella_extended.sf2 and assets/Accordion_Samples.sf2 - the
+  SoundFonts, licensed under Creative Commons Attribution-NonCommercial 4.0
+  International (CC BY-NC 4.0). Non-commercial use only.
+  The notice sits next to the files in assets/LICENSE.sf2.
+* assets/accordion_front.png (the picture the GUI plays on) is derived from the
+  model above, so it carries the same CC BY 3.0 attribution.
 
-The MIT license above applies only to the original code of this repository
-(the Qt application, CMake files, Python helper scripts and modifications),
-not to the bundled F3D source or any of its dependencies.
+Runtime dependencies are not bundled: Qt 6 (LGPLv3 / GPLv3), PortAudio (MIT),
+FluidSynth (LGPL-2.1, loaded at runtime) and FFmpeg (LGPL / GPL, called for
+video export) stay under their own licenses.

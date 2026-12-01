@@ -24,7 +24,7 @@ static QString readText(const QString &path) {
 }
 
 int main(int argc, char *argv[]) {
-    QCoreApplication::setApplicationName("Acordeon Studio");
+    QCoreApplication::setApplicationName("Acordion Studio");
     bool cli = false;
     for (int i = 1; i < argc; ++i) if (QString(argv[i]) == "--cli") cli = true;
     

@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.16)
-project(acordeon_qt LANGUAGES CXX)
+project(acordion_qt LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -24,27 +24,27 @@ find_package(OpenCV REQUIRED)
 
 add_subdirectory(src/cli_fast)
 
-add_executable(acordeon-qt
+add_executable(acordion-qt
   src/main.cpp
   src/audio.cpp
   src/mainwindow.cpp
   src/renderer.cpp
   src/fluent/fluent.cpp
 )
-target_include_directories(acordeon-qt PRIVATE src ${PORTAUDIO_INCLUDE_DIR})
-target_compile_definitions(acordeon-qt PRIVATE ASSET_DIR="${CMAKE_CURRENT_SOURCE_DIR}/assets")
-target_link_libraries(acordeon-qt PRIVATE
+target_include_directories(acordion-qt PRIVATE src ${PORTAUDIO_INCLUDE_DIR})
+target_compile_definitions(acordion-qt PRIVATE ASSET_DIR="${CMAKE_CURRENT_SOURCE_DIR}/assets")
+target_link_libraries(acordion-qt PRIVATE
   Qt6::Core Qt6::Gui Qt6::Widgets Qt6::OpenGL Qt6::OpenGLWidgets
   ${PORTAUDIO_LIBRARY} Threads::Threads
 )
 
-add_executable(acordeon-capture
+add_executable(acordion-capture
   src/main_capture.cpp
   src/offscreen.cpp
   src/audio.cpp
 )
-target_include_directories(acordeon-capture PRIVATE src ${EGL_INCLUDE_DIR} ${PORTAUDIO_INCLUDE_DIR})
-target_compile_definitions(acordeon-capture PRIVATE ASSET_DIR="${CMAKE_CURRENT_SOURCE_DIR}/assets")
-target_link_libraries(acordeon-capture PRIVATE
+target_include_directories(acordion-capture PRIVATE src ${EGL_INCLUDE_DIR} ${PORTAUDIO_INCLUDE_DIR})
+target_compile_definitions(acordion-capture PRIVATE ASSET_DIR="${CMAKE_CURRENT_SOURCE_DIR}/assets")
+target_link_libraries(acordion-capture PRIVATE
   Qt6::Core Qt6::Gui ${PORTAUDIO_LIBRARY} ${EGL_LIBRARY} ${GL_LIBRARY} Threads::Threads
 )

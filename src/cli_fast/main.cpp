@@ -158,7 +158,7 @@ int main(int argc, char *argv[]) {
         else if (a == "--width" && i + 1 < argc) width = QString(argv[++i]).toInt();
         else if (a == "--height" && i + 1 < argc) height = QString(argv[++i]).toInt();
         else if (a == "--help") {
-            std::cout << "Usage: acordeon-cli-fast --song file --out video.mp4 \n";
+            std::cout << "Usage: acordion-cli-fast --song file --out video.mp4 \n";
             std::cout << "[--bpm 120] [--fps 8] [--width 1280] [--height 720]\n";
             return 0;
         }

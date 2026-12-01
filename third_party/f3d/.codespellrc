@@ -1,3 +1,0 @@
-[codespell]
-skip = ./testing/**/*,./.git/**/*,./**/*.patch,./external/**/*
-ignore-words-list=nnumber,unknwn,dota,modle,inout,ThirdParty,recuse
