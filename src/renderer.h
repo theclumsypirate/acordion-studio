@@ -17,7 +17,10 @@ public:
     void setActiveNotes(const QSet<QString> &notes);
     QString displayNameFor(const QString &note) const;
     QSet<QString> activeNotes() const;
-    void setActiveBass(const QSet<QString> &notes);
+    // Bass buttons are addressed by their index in key_map.json (row major:
+    // 6 rows x 20 buttons).  Labels repeat inside a row, so an index is the
+    // only way to light exactly the button that was pressed.
+    void setActiveBassIds(const QSet<int> &ids);
     void setSqueeze(float v);
     float squeeze() const;
     bool isReady() const;
@@ -33,10 +36,10 @@ private:
 
     QImage m_baseImg;
     QHash<QString, QPolygonF> m_keyPoly, m_blackKeyPoly;
-    // Stradella labels repeat (the wheel covers 20 columns with 12 names), so
-    // every label can own more than one button on the image.
-    QHash<QString, QVector<QPolygonF>> m_bassPoly;
-    QSet<QString> m_activeNotes, m_activeBass;
+    // One polygon per bass button, in key_map.json order (row major).
+    QVector<QPolygonF> m_bassPolyById;
+    QSet<QString> m_activeNotes;
+    QSet<int> m_activeBass;
     float m_squeeze = 1.0f;
     QMatrix4x4 m_view, m_projection;
     QVector3D m_center;

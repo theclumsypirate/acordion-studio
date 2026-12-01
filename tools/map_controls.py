@@ -137,8 +137,24 @@ bass_marks = [to_gltf(b["pos"]) for b in M["bass"]]
 
 roots = ["C", "G", "D", "A", "E", "B", "F#", "C#", "G#", "D#", "A#", "F",
          "C", "G", "D", "A", "E", "B", "F#", "C#"]
-kinds = ["dim", "min", "maj", "7", "min7", "2"]
-labels = [r + k for k in kinds for r in roots]
+# Real 120-bass Stradella rows, from the outermost (largest X in the picture)
+# towards the bellows: diminished, 7th, minor, major, fundamental bass and
+# counterbass.  The .blend names its rows differently (min/min7/2), but the
+# geometry is a standard Stradella field.
+kinds = ["dim", "7", "min", "maj", "bass", "cb"]
+NOTE_NAMES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"]
+
+
+def bass_label(kind, root):
+    if kind == "bass":
+        return root + "2"
+    if kind == "cb":
+        # counterbass buttons sound a major third above the column root
+        return NOTE_NAMES[(NOTE_NAMES.index(root) + 4) % 12]
+    return root + kind
+
+
+labels = [bass_label(k, r) for k in kinds for r in roots]
 
 key_parts = []
 for node in DOC["nodes"]:
@@ -149,12 +165,16 @@ for node in DOC["nodes"]:
         for c in components(p):
             c["mat"] = mat
             key_parts.append(c)
-for mat, filt in (("white", lambda n: "is" not in n), ("black", lambda n: "is" in n)):
-    parts = sorted([c for c in key_parts if mat in c["mat"]], key=lambda c: -c["center"][1])
-    marks = sorted([(n, p) for n, p in key_marks.items() if filt(n)], key=lambda e: -e[1][1])
-    assert len(parts) == len(marks), (mat, len(parts), len(marks))
-    for c, (n, _) in zip(parts, marks):
-        c["label"] = n.replace("is", "#")
+# Treble keyboard: 41 keys with the low notes at the BOTTOM of the picture,
+# F3 .. A6 (53 .. 93).  The .blend object names (F1 .. A4) are one octave and
+# a direction off, so the labels come straight from the projected geometry:
+# sorting every key by its vertical centre gives the chromatic order, and the
+# bottom key is F3.
+key_parts.sort(key=lambda c: -c["center"][1])            # bottom -> top
+assert len(key_parts) == 41, len(key_parts)
+for rank, c in enumerate(key_parts):
+    midi = 53 + rank
+    c["label"] = "%s%d" % (NOTE_NAMES[midi % 12], midi // 12 - 1)
 
 # exact 2-D silhouette of every key in the fixed F3D camera
 for c in key_parts:

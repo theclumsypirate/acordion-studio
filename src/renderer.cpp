@@ -225,9 +225,9 @@ bool Renderer::loadModel(const QString &path, QString *error) {
             }
         }
         
-        // Load bass polygons
+        // Load bass polygons (row major: 6 rows x 20 buttons)
         QJsonArray bassArray = kmRoot.value("bass").toArray();
-        m_bassPoly.clear();
+        m_bassPolyById.clear();
         for (const QJsonValue &b : bassArray) {
             QJsonObject bj = b.toObject();
             QPolygonF poly;
@@ -239,7 +239,7 @@ bool Renderer::loadModel(const QString &path, QString *error) {
                 }
             }
             if (!poly.isEmpty()) {
-                m_bassPoly[bj.value("name").toString()].append(poly);
+                m_bassPolyById.append(poly);
             }
         }
     }
@@ -248,9 +248,9 @@ bool Renderer::loadModel(const QString &path, QString *error) {
     return true;
 }
 
-// The drawn keyboard covers C1..B3 plus F4..A4, so a note that is not on the
-// image is folded to the nearest octave that is actually there. Without this
-// nothing lights up for the most common melody notes (C4, D4, E4 ...).
+// The drawn keyboard is the real 41-key range F3..A6, so a note outside it is
+// folded by octaves onto the key that actually exists (the audio engine folds
+// exactly the same way, so the key that lights is the key that sounds).
 QString Renderer::displayNameFor(const QString &note) const {
     if (m_keyPoly.contains(note)) return note;
     const int midi = Theory::noteToMidi(note);
@@ -280,9 +280,9 @@ QSet<QString> Renderer::activeNotes() const {
     return m_activeNotes;
 }
 
-void Renderer::setActiveBass(const QSet<QString> &notes) {
-    if (m_activeBass != notes) {
-        m_activeBass = notes;
+void Renderer::setActiveBassIds(const QSet<int> &ids) {
+    if (m_activeBass != ids) {
+        m_activeBass = ids;
         update();
     }
 }
@@ -364,9 +364,10 @@ void Renderer::renderScene(QPainter &p) const {
     }
 
     // Bass buttons
-    for (const QString &b : m_activeBass) {
-        const QVector<QPolygonF> raw = m_bassPoly.value(b);
-        for (const QPolygonF &src : raw) {
+    for (int id : m_activeBass) {
+        if (id < 0 || id >= m_bassPolyById.size()) continue;
+        const QPolygonF &src = m_bassPolyById[id];
+        {
             QPolygonF poly = scalePoly(src, width() / 1600.0, height() / 900.0);
             if (poly.size() < 3) continue;
             // Draw glow

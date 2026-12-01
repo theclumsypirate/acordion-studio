@@ -28,6 +28,7 @@ struct FluidApi {
     int (*all_sounds_off)(void *, int) = nullptr;
     int (*write_float)(void *, int, void *, int, int, void *, int, int) = nullptr;
     int (*set_gain)(void *, float) = nullptr;
+    int (*set_gen)(void *, int, int, float) = nullptr;
 };
 
 static AudioEngine *g_engine = nullptr;
@@ -46,11 +47,15 @@ static int wheelIndex(int pc) {
     return tbl[((pc % 12) + 12) % 12];
 }
 
-// Keyboard samples only cover F2..A5, so out-of-range notes move by octaves.
+// The treble keyboard on screen is the real 41-key range F3..A6 (MIDI 53..93).
+// The SoundFont stores those samples one octave lower (zones 41..81), so every
+// physical key plays zone (note - 12) and channel 0 is tuned up one octave in
+// init(); the pitch that comes out is exactly the note under the finger.
+// Notes outside the keyboard are folded by octaves so a key always lights up.
 static int melodyKeyFor(int midi) {
-    while (midi < 41) midi += 12;
-    while (midi > 81) midi -= 12;
-    return midi;
+    while (midi < 53) midi += 12;
+    while (midi > 93) midi -= 12;
+    return midi - 12;
 }
 
 static int bassKeyFor(const QString &kind, const QString &root) {
@@ -58,6 +63,7 @@ static int bassKeyFor(const QString &kind, const QString &root) {
     if (pc < 0) return -1;
     int start = 48;                       // major chord row
     if (kind == "bass") start = 28;       // single bass notes
+    else if (kind == "cb") start = 8;     // counterbass (major third above the root)
     else if (kind == "min" || kind == "min7") start = 68;
     else if (kind == "7" || kind == "dom7") start = 88;
     else if (kind == "dim" || kind == "dim7") start = 108;
@@ -122,6 +128,7 @@ bool AudioEngine::init(const QString &soundFont, QString *error) {
     m_api->write_float = (int (*)(void *, int, void *, int, int, void *, int, int))
             sym("fluid_synth_write_float");
     m_api->set_gain = (int (*)(void *, float))sym("fluid_synth_set_gain");
+    m_api->set_gen = (int (*)(void *, int, int, float))sym("fluid_synth_set_gen");
     if (!m_api->new_fluid_settings || !m_api->new_fluid_synth || !m_api->sfload ||
         !m_api->noteon || !m_api->noteoff || !m_api->write_float) {
         if (error) *error = "libfluidsynth is missing required symbols";
@@ -160,6 +167,10 @@ bool AudioEngine::init(const QString &soundFont, QString *error) {
         m_api->program_select(m_synth, 0, (unsigned int)m_sfId, 0, 1);
         m_api->program_select(m_synth, 1, (unsigned int)m_sfId, 0, 0);
     }
+    // The melody samples sit one octave below the drawn F3..A6 keyboard, so the
+    // treble channel is transposed up 12 semitones.  Generator 51 is the MIDI
+    // coarse tune; the bass channel keeps its natural pitch.
+    if (m_api->set_gen) m_api->set_gen(m_synth, 0, 51, 12.0f);
     m_sfName = info.fileName();
     return true;
 }

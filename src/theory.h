@@ -145,15 +145,37 @@ inline QVector<SongEvent> parseSong(const QString &melodyLine, const QString &ba
     return out;
 }
 
-// 120-bass Stradella layout: 6 rows x 20 buttons
-inline QStringList stradellaLabels() {
+// 120-bass Stradella layout: 6 rows x 20 buttons, in the order they sit on a
+// real instrument from the outermost row towards the bellows: diminished,
+// 7th, minor, major, fundamental bass (single notes) and counterbass.
+inline QStringList stradellaRoots() {
     static const QStringList roots = {"C","G","D","A","E","B","F#","C#","G#","D#",
                                       "A#","F","C","G","D","A","E","B","F#","C#"};
-    static const QStringList kinds = {"dim","min","maj","7","min7","bass"};
+    return roots;
+}
+
+inline QStringList stradellaKinds() {
+    return {"dim","7","min","maj","bass","cb"};
+}
+
+// Counterbass buttons are single notes a major third above the column root,
+// so their label is the note they actually sound (C column -> E).
+inline QString bassLabel(const QString &kind, const QString &root) {
+    if (kind == "bass") return root + "2";
+    if (kind == "cb") {
+        static const char *names[] = {"C","C#","D","D#","E","F","F#","G","G#","A","A#","B"};
+        int m = noteToMidi(root);
+        if (m < 0) return root;
+        return QString(names[(m + 4) % 12]);
+    }
+    return root + kind;
+}
+
+inline QStringList stradellaLabels() {
     QStringList out;
-    for (const QString &kind : kinds)
-        for (const QString &r : roots)
-            out << (kind == "bass" ? r + "2" : r + kind);
+    for (const QString &kind : stradellaKinds())
+        for (const QString &r : stradellaRoots())
+            out << bassLabel(kind, r);
     return out;
 }
 

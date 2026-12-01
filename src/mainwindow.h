@@ -41,7 +41,9 @@ private:
     QWidget *buildBassPage();
     QWidget *buildSettingsPage();
     void setStatus(const QString &text, const QColor &dot = QColor());
-    void highlightBass(const QSet<QString> &labels);
+    void highlightBass(const QSet<int> &ids);
+    void setActiveBassIds(const QSet<int> &ids);
+    QSet<int> bassIdsForLabels(const QSet<QString> &labels) const;
 
     Renderer *m_renderer = nullptr;
     AudioEngine m_audio;
@@ -66,6 +68,8 @@ private:
     QVector<Theory::SongEvent> m_song;
     int m_step = 0;
     QSet<QString> m_held;
-    QHash<int, QStringList> m_bassMap;
-    QStringList m_bassLabels;
+    QStringList m_bassLabels;    // display label per bass button id (120)
+    QStringList m_bassKinds;     // Stradella row per id: dim/7/min/maj/bass/cb
+    QStringList m_bassRoots;     // column root per id: C, G, D ...
+    bool m_exporting = false;
 };
