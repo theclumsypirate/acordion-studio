@@ -1,0 +1,55 @@
+# Song format
+
+A song is two lines of tokens, one token per beat. The `|` character only
+separates measures and is ignored, so a measure can be as long or as short as
+the writer likes.
+
+```text
+Melody: E3 E3 F3 G3 G3 F3 E3 D3 C3 C3 D3 E3 E3 D3 D3
+Bass:   Cmaj Gmaj Cmaj Gmaj Cmaj Gmaj Cmaj Gmaj
+```
+
+## Labels
+
+`Melody:` starts the melody line and `Bass:` the bass line. Both labels are
+optional: the two boxes in the app already know which line is which. The
+editor shows them as box titles, and the parser accepts the text with or
+without them.
+
+## Melody line
+
+One note per beat:
+
+* Letter names with an optional accidental and octave: `C3`, `F#4`, `Bb2`.
+  `E3` is the E below middle C.
+* Solfege names `do re mi fa sol la si`, optionally with an accidental and an
+  octave: `do`, `do#5`, `sib2`.
+* `-` keeps the beat silent.
+
+Tokens are split on whitespace, so there is one note per beat. Trailing
+punctuation (`,`, `.`, `;`) is ignored, which keeps hand-typed lines readable.
+
+## Bass line
+
+One Stradella chord (or single note) per beat:
+
+* Chord labels: `C`, `Am`, `G7`, `Cmaj`, `Dmin`, `Fdim`, `Bbmin7`, `Cmaj7`.
+  The long spellings (`Cmaj`, `Amin`) and the short ones (`C`, `Am`) mean the
+  same chord.
+* A single bass note: `C2`, `G2`.
+* `-` keeps the beat silent.
+
+The two lines do not need the same length: the longer one decides how many
+beats the song has, and a missing token on the other side is a rest.
+
+## Tempo
+
+The **TEMPO** field in the app sets the beats per minute (default 120). It
+applies to playback and to the exported video.
+
+## Example
+
+```text
+Melody: E3 E3 F3 G3 G3 F3 E3 D3 C3 C3 D3 E3 E3 D3 D3 E3 E3 F3 G3
+Bass: Cmaj Gmaj Cmaj Gmaj Cmaj Gmaj Cmaj Gmaj Cmaj Gmaj
+```
