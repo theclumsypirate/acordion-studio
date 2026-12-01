@@ -24,6 +24,7 @@
 #include <QKeySequence>
 #include <QDialog>
 #include <QColorDialog>
+#include <QFontMetricsF>
 #include <QProgressBar>
 #include <QFile>
 #include <QLockFile>
@@ -423,7 +424,15 @@ QWidget *MainWindow::buildBassPage() {
 }
 
 QWidget *MainWindow::buildSettingsPage() {
-    QWidget *page = new QWidget(this);
+    // The four cards are taller than a short window: the page scrolls, so the
+    // cards keep their own spacing instead of being squeezed into each other.
+    QScrollArea *scroll = new QScrollArea(this);
+    scroll->setWidgetResizable(true);
+    scroll->setFrameShape(QFrame::NoFrame);
+    scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    scroll->setVerticalScrollBarPolicy(Qt::ScrollBarAsNeeded);
+    QWidget *page = new QWidget(scroll);
+    page->setObjectName("settingsPage");
     QVBoxLayout *v = new QVBoxLayout(page);
     v->setContentsMargins(0, 0, 0, 0);
     v->setSpacing(18);
@@ -444,19 +453,24 @@ QWidget *MainWindow::buildSettingsPage() {
     sndGrid->setVerticalSpacing(10);
     QLabel *melodyField = new QLabel("Melody", sound);
     melodyField->setObjectName("field");
+    melodyField->setFixedWidth(72);
     QLabel *bassField = new QLabel("Bass", sound);
     bassField->setObjectName("field");
+    bassField->setFixedWidth(72);
     m_melodyPresetButton = new Fluent::PushButton("Choose a preset", Fluent::PushButton::Subtle, sound);
     m_bassPresetButton = new Fluent::PushButton("Choose a preset", Fluent::PushButton::Subtle, sound);
-    for (Fluent::PushButton *button : {m_melodyPresetButton, m_bassPresetButton})
-        button->setMinimumWidth(230);
+    for (Fluent::PushButton *button : {m_melodyPresetButton, m_bassPresetButton}) {
+        // Fixed width keeps the two rows aligned; long names are elided.
+        button->setFixedWidth(300);
+        button->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
+    }
     connect(m_melodyPresetButton, &QAbstractButton::clicked, this, [this]() { choosePreset(true); });
     connect(m_bassPresetButton, &QAbstractButton::clicked, this, [this]() { choosePreset(false); });
     sndGrid->addWidget(melodyField, 0, 0);
     sndGrid->addWidget(m_melodyPresetButton, 0, 1);
     sndGrid->addWidget(bassField, 1, 0);
     sndGrid->addWidget(m_bassPresetButton, 1, 1);
-    sndGrid->setColumnStretch(1, 1);
+    sndGrid->setColumnStretch(2, 1);
     sndv->addLayout(sndGrid);
     sndv->addSpacing(4);
     QLabel *sndHint = new QLabel("A searchable list opens for each hand.", sound);
@@ -513,12 +527,13 @@ QWidget *MainWindow::buildSettingsPage() {
         {"Violet", "#A78BFA"}, {"Coral", "#FF6B6B"}, {"Amber", "#FFB048"}};
 
     auto addColorRow = [&](const QString &label, QList<Fluent::ColorChip *> *chipsOut, bool piano) {
-        hv->addSpacing(10);
+        hv->addSpacing(12);
         QLabel *rowLabel = new QLabel(label, highlight);
         rowLabel->setObjectName("field");
         hv->addWidget(rowLabel);
         QHBoxLayout *row = new QHBoxLayout;
-        row->setSpacing(8);
+        row->setSpacing(10);
+        row->setAlignment(Qt::AlignLeft | Qt::AlignVCenter);
         const QColor current = piano ? m_renderer->keyHighlight() : m_renderer->bassHighlight();
         for (const QPair<QString, QString> &entry : hlColors) {
             Fluent::ColorChip *chip = new Fluent::ColorChip(QColor(entry.second), highlight);
@@ -563,7 +578,8 @@ QWidget *MainWindow::buildSettingsPage() {
     v->addWidget(session);
     updateSessionInfo();
     v->addStretch(1);
-    return page;
+    scroll->setWidget(page);
+    return scroll;
 }
 
 void MainWindow::showPage(int index) {
@@ -917,8 +933,15 @@ void MainWindow::updateSoundPresets() {
         const SoundPreset &preset = m_presets.at(index);
         return preset.name.isEmpty() ? QString("Preset %1").arg(preset.program) : preset.name;
     };
-    if (m_melodyPresetButton) m_melodyPresetButton->setText(nameOf(melody));
-    if (m_bassPresetButton) m_bassPresetButton->setText(nameOf(bass));
+    // Same font the button paints with, so the elided text fits its 300 px box.
+    auto fit = [](Fluent::PushButton *button, const QString &text) {
+        if (!button) return;
+        const QFontMetricsF metrics(Fluent::font(14, QFont::DemiBold));
+        button->setText(metrics.elidedText(text, Qt::ElideRight, 252));
+        button->setToolTip(text);
+    };
+    fit(m_melodyPresetButton, nameOf(melody));
+    fit(m_bassPresetButton, nameOf(bass));
     if (!m_soundInfo) return;
     if (!m_audio.ready()) {
         m_soundInfo->setText("No SoundFont loaded, so the instrument is silent.");
