@@ -1,0 +1,19 @@
+# Images scratch directory - generated files
+frames/
+*.wav
+*.mp4
+*.mid
+*.tmp
+*.log
+
+# Temporary render outputs
+*.checksum
+*.prof
+
+# Specific scratch files
+ode_to_joy.mp4
+ode_to_joy_song.txt
+
+# Tool specific
+acordeon-cli-fast
+acordeon-cli-fast.exe

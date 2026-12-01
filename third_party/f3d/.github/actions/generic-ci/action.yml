@@ -1,0 +1,482 @@
+name: "Generic F3D CI"
+description: "Generic F3D CI"
+inputs:
+  build_type:
+    description: "Name of the build"
+    required: false
+    default: "standard"
+  versions_file:
+    description: "File to recover versions from"
+    required: true
+  vtk_version:
+    description: "Descriptive VTK version to build against"
+    required: true
+  optdeps_label:
+    description: "Label to flag for optional dependencies"
+    required: false
+    default: "optdeps"
+  mindeps_label:
+    description: "Label to flag for minimal version dependencies"
+    required: false
+    default: "no-mindeps"
+  gles_label:
+    description: "Label to flag for OpenGL ES rendering option"
+    required: false
+    default: "no-gles"
+  exclude_deprecated_label:
+    description: "Label to control deprecated exclusion"
+    required: false
+    default: "no-exclude-deprecated"
+  bundle_label:
+    description: "Label to control bundle"
+    required: false
+    default: "no-bundle"
+  rendering_backend:
+    description: "Label to control the rendering backend"
+    required: false
+    default: "auto"
+  static_label:
+    description: "Label to control static build"
+    required: false
+    default: "no-static"
+  cpu:
+    description: "CPU architecture to build for"
+    required: false
+    default: "x86_64"
+  lfs_sha:
+    description: "Cache LFS sha"
+    required: true
+
+runs:
+  using: "composite"
+  steps:
+    - name: Check required inputs
+      shell: bash
+      run: |
+        [[ "${{ inputs.versions_file }}" ]] || { echo "versions_file is empty" ; exit 1; }
+        [[ "${{ inputs.lfs_sha }}" ]] || { echo "lfs_sha input is empty" ; exit 1; }
+        [[ "${{ inputs.vtk_version }}" ]] || { echo "vtk_version input is empty" ; exit 1; }
+
+    - name: Recover LFS Data
+      uses: f3d-app/lfs-data-cache-action@v2
+      with:
+        type: "consumer"
+        lfs_sha: ${{inputs.lfs_sha}}
+        cache_postfix: cache-0
+
+    - name: Extract python version
+      id: python_ver
+      uses: f3d-app/extract-version-action@main
+      with:
+        file: ${{inputs.versions_file}}
+        name: python
+        minver_label: ${{inputs.mindeps_label == 'mindeps' && 'minver' || ''}}
+
+    - name: Install all F3D dependencies
+      uses: ./source/.github/actions/generic-dependencies
+      with:
+        versions_file: ${{inputs.versions_file}}
+        optdeps_label: ${{inputs.optdeps_label}}
+        mindeps_label: ${{inputs.mindeps_label}}
+        cpu: ${{inputs.cpu}}
+        python_version: ${{steps.python_ver.outputs.extract}}
+
+    - name: Install VTK dependency
+      uses: ./source/.github/actions/vtk-install-dep
+      with:
+        versions_file: ${{inputs.versions_file}}
+        optdeps_label: ${{inputs.optdeps_label}}
+        mindeps_label: ${{inputs.mindeps_label}}
+        gles_label: ${{inputs.gles_label}}
+        cpu: ${{inputs.cpu}}
+        vtk_version: ${{inputs.vtk_version}}
+
+    - name: Install Python dependencies
+      if: inputs.optdeps_label == 'optdeps'
+      shell: bash
+      run: |
+        python -m pip install pytest
+        python -m pip install pybind11_stubgen
+        python -m pip install typing_extensions
+        python -m pip install numpy
+
+    - name: Install pillow for image comparisons
+      shell: bash
+      run: python -m pip install pillow
+
+    - name: Extract java version
+      id: java_ver
+      uses: f3d-app/extract-version-action@main
+      with:
+        file: ${{inputs.versions_file}}
+        name: java
+        minver_label: ${{inputs.mindeps_label == 'mindeps' && 'minver' || ''}}
+
+    - name: Setup JDK
+      if: inputs.optdeps_label == 'optdeps'
+      uses: actions/setup-java@v6
+      with:
+        distribution: "temurin"
+        java-version: ${{steps.java_ver.outputs.extract}}
+
+    - name: Setup Directories
+      shell: bash
+      working-directory: ${{github.workspace}}
+      run: |
+        mkdir build
+        mkdir install
+        mkdir install/output
+
+    # Works around for https://github.com/actions/runner-images/issues/10055
+    - name: Remove conflicting libraries for Java bindings on Windows
+      if: runner.os == 'Windows'
+      shell: bash
+      run: find "C:/hostedtoolcache/windows/Java_Temurin-Hotspot_jdk" -name "msvcp140.dll" -exec rm {} \;
+
+      # Exodus not supported on Apple Silicon because of #976
+      # CMAKE_MODULE_PATH is required because of
+      # https://github.com/AcademySoftwareFoundation/openvdb/issues/1160
+      # OCCT plugin causes issues with static build because it exports symbols with the executable for some reasons
+      # https://github.com/f3d-app/f3d/issues/1322
+      # MacOS x86_64 occasionally segfault with Java
+      # https://github.com/f3d-app/f3d/issues/1410
+      # F3D_TESTING_ENABLE_EXTERNAL_(QT|GLFW) are disabled if no X server is running
+      # QT/GLFW external tests should be adapted to run offscreen
+      # https://github.com/f3d-app/f3d/issues/1670
+    - name: Configure
+      shell: bash
+      working-directory: ${{github.workspace}}/build
+      run: >
+        cmake ../source
+        -Werror=dev
+        -Werror=deprecated
+        --warn-uninitialized
+        -DBUILD_SHARED_LIBS=${{ inputs.static_label == 'static' && 'OFF' || 'ON' }}
+        -DBUILD_TESTING=ON
+        -DCMAKE_BUILD_TYPE=Release
+        -DCMAKE_INSTALL_PREFIX:PATH=../install
+        -DCMAKE_INSTALL_RPATH_USE_LINK_PATH=ON
+        -DCMAKE_POLICY_DEFAULT_CMP0091=NEW
+        -DCMAKE_MODULE_PATH=${{ inputs.optdeps_label == 'optdeps' && '$(pwd)/../dependencies/install/lib/cmake/OpenVDB/' || '' }}
+        -DCMAKE_PREFIX_PATH:PATH=$(pwd)/../dependencies/install/
+        -DF3D_BINDINGS_C=ON
+        -DF3D_BINDINGS_JAVA=${{ (runner.os != 'macOS' || inputs.cpu == 'arm64') && inputs.optdeps_label == 'optdeps' && 'ON' || 'OFF' }}
+        -DF3D_BINDINGS_PYTHON=${{ inputs.optdeps_label == 'optdeps' && 'ON' || 'OFF' }}
+        -DF3D_BINDINGS_PYTHON_GENERATE_STUBS=${{ inputs.optdeps_label == 'optdeps' && 'ON' || 'OFF' }}
+        -DF3D_EXCLUDE_DEPRECATED=${{ inputs.exclude_deprecated_label == 'exclude-deprecated' && 'ON' || 'OFF' }}
+        -DF3D_LINUX_GENERATE_MAN=ON
+        -DF3D_MACOS_BUNDLE=${{ inputs.bundle_label == 'bundle' && 'ON' || 'OFF' }}
+        -DF3D_MODULE_ANARI=${{ (inputs.optdeps_label == 'optdeps' && inputs.vtk_version == 'commit') && 'ON' || 'OFF' }}
+        -DF3D_MODULE_CLIP=${{ inputs.optdeps_label == 'optdeps' && 'ON' || 'OFF' }}
+        -DF3D_MODULE_EXR=${{ inputs.optdeps_label == 'optdeps' && 'ON' || 'OFF' }}
+        -DF3D_MODULE_FFMPEG=${{ inputs.optdeps_label == 'optdeps' && 'ON' || 'OFF' }}
+        -DF3D_MODULE_MESHOPT=${{ inputs.optdeps_label == 'optdeps' && 'ON' || 'OFF' }}
+        -DF3D_MODULE_WEBP=${{ inputs.optdeps_label == 'optdeps' && 'ON' || 'OFF' }}
+        -DF3D_MODULE_RAYTRACING=${{ (inputs.optdeps_label == 'optdeps' && inputs.gles_label == 'no-gles') && 'ON' || 'OFF' }}
+        -DF3D_MODULE_UI=${{ inputs.optdeps_label == 'optdeps' && 'ON' || 'OFF' }}
+        -DF3D_MODULE_DMON=${{ inputs.optdeps_label == 'optdeps' && 'ON' || 'OFF' }}
+        -DF3D_MODULE_TINYFILEDIALOGS=${{ inputs.optdeps_label == 'optdeps' && 'ON' || 'OFF' }}
+        -DF3D_PLUGINS_STATIC_BUILD=${{ inputs.bundle_label == 'bundle' && 'ON' || 'OFF' }}
+        -DF3D_PLUGIN_BUILD_ALEMBIC=${{ inputs.optdeps_label == 'optdeps' && 'ON' || 'OFF' }}
+        -DF3D_PLUGIN_BUILD_ASSIMP=${{ inputs.optdeps_label == 'optdeps' && 'ON' || 'OFF' }}
+        -DF3D_PLUGIN_BUILD_DRACO=${{ inputs.optdeps_label == 'optdeps' && 'ON' || 'OFF' }}
+        -DF3D_PLUGIN_BUILD_HDF=${{ inputs.optdeps_label == 'optdeps' && 'ON' || 'OFF' }}
+        -DF3D_PLUGIN_BUILD_WEBIFC=${{ inputs.optdeps_label == 'optdeps' && 'ON' || 'OFF' }}
+        -DF3D_PLUGIN_BUILD_OCCT=${{ inputs.optdeps_label == 'optdeps' && inputs.static_label == 'no-static' && 'ON' || 'OFF' }}
+        -DF3D_PLUGIN_BUILD_PDAL=${{ inputs.optdeps_label == 'optdeps' && 'ON' || 'OFF' }}
+        -DF3D_PLUGIN_BUILD_USD=${{ inputs.optdeps_label == 'optdeps' && 'ON' || 'OFF' }}
+        -DF3D_PLUGIN_BUILD_VDB=${{ inputs.optdeps_label == 'optdeps' && 'ON' || 'OFF' }}
+        -DF3D_PLUGIN_OCCT_COLORING_SUPPORT=${{ inputs.mindeps_label != 'mindeps' && 'ON' || 'OFF' }}
+        -DF3D_STRICT_BUILD=ON
+        -DF3D_TESTING_ENABLE_WGL_TESTS=${{ runner.os == 'Windows' && 'ON' || 'OFF' }}
+        -DF3D_TESTING_ENABLE_EGL_TESTS=${{ runner.os == 'Linux' && 'ON' || 'OFF' }}
+        -DF3D_TESTING_ENABLE_EXTERNAL_GLFW=${{ (runner.os == 'Linux' && inputs.rendering_backend == 'auto') && 'ON' || 'OFF' }}
+        -DF3D_TESTING_ENABLE_EXTERNAL_QT=${{ (runner.os == 'Linux' && inputs.rendering_backend == 'auto') && 'ON' || 'OFF' }}
+        -DF3D_TESTING_ENABLE_ILLUSTRATION_TESTS=${{ (runner.os == 'Linux' && inputs.vtk_version == 'commit' && inputs.build_type == 'standard') && 'ON' || 'OFF' }}
+        -DF3D_TESTING_ENABLE_GLX_TESTS=${{ (runner.os == 'Linux' && inputs.rendering_backend == 'auto') && 'ON' || 'OFF' }}
+        -DF3D_TESTING_ENABLE_LONG_TIMEOUT_TESTS=${{ (runner.os == 'Linux' || runner.os == 'Windows') && 'ON' || 'OFF' }}
+        -DF3D_TESTING_ENABLE_OSMESA_TESTS=${{ (inputs.optdeps_label == 'optdeps' && inputs.gles_label == 'no-gles') && 'ON' || 'OFF' }}
+        -DF3D_TESTING_DISABLE_CATCH_ALL=ON
+        -DF3D_TESTING_FORCE_RENDERING_BACKEND=${{ inputs.rendering_backend }}
+        -DF3D_WINDOWS_BUILD_CONSOLE_APPLICATION=ON
+        ${{ runner.os == 'Windows' && '-Ax64 -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreadedDLL' || null }}
+        ${{ runner.os == 'macOS' && '-DCMAKE_OSX_DEPLOYMENT_TARGET=14.0' || null }}
+
+    - name: Set PATH windows
+      if: runner.os == 'Windows'
+      shell: powershell
+      working-directory: ${{github.workspace}}
+      run: echo "PATH=$env:PATH;$(pwd)\dependencies\install\bin\;$(pwd)\dependencies\install\lib\;$(pwd)\install\bin\;"| Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+
+    - name: Set DYLD_LIBRARY_PATH on macOS for OSPRay/OSMesa dynamic loading
+      if: |
+        runner.os == 'macOS' &&
+        inputs.optdeps_label == 'optdeps'
+      shell: bash
+      run: echo "DYLD_LIBRARY_PATH=$(pwd)/dependencies/install/lib" >> $GITHUB_ENV
+
+    - name: Set LD_LIBRARY_PATH on Linux for OSMesa dynamic loading
+      if: |
+        runner.os == 'Linux' &&
+        inputs.optdeps_label == 'optdeps'
+      shell: bash
+      run: echo "LD_LIBRARY_PATH=$LD_LIBRARY_PATH:$(pwd)/dependencies/install/lib" >> $GITHUB_ENV
+
+    - name: Build
+      shell: bash
+      working-directory: ${{github.workspace}}/build
+      run: cmake --build . --parallel 2 --config Release
+
+    - name: Set F3D binary path Linux
+      if: runner.os == 'Linux'
+      shell: bash
+      run: |
+        echo "F3D_BUILD_BIN_PATH=./bin/f3d" >> $GITHUB_ENV
+        echo "F3D_BIN_PATH=./bin/f3d" >> $GITHUB_ENV
+
+    - name: Set F3D binary path Windows
+      if: runner.os == 'Windows'
+      shell: bash
+      run: |
+        echo "F3D_BUILD_BIN_PATH=./bin_Release/f3d.exe" >> $GITHUB_ENV
+        echo "F3D_BIN_PATH=./bin/f3d.exe" >> $GITHUB_ENV
+        echo "F3D_CONSOLE_BIN_PATH=./bin/f3d-console.exe" >> $GITHUB_ENV
+
+    - name: Set F3D binary path MacOS bundle
+      if: |
+        runner.os == 'macOS' &&
+        inputs.bundle_label == 'bundle'
+      shell: bash
+      run: |
+        echo "F3D_BUILD_BIN_PATH=./bin/f3d.app/Contents/MacOS/f3d" >> $GITHUB_ENV
+        echo "F3D_BIN_PATH=./f3d.app/Contents/MacOS/f3d" >> $GITHUB_ENV
+
+    - name: Set F3D binary path MacOS no-bundle
+      if: |
+        runner.os == 'macOS' &&
+        inputs.bundle_label != 'bundle'
+      shell: bash
+      run: |
+        echo "F3D_BUILD_BIN_PATH=./bin/f3d" >> $GITHUB_ENV
+        echo "F3D_BIN_PATH=./bin/f3d" >> $GITHUB_ENV
+
+    # Linux: Xvfb is not running, should fallback to egl
+    # Windows: mesa binary is not installed and faulty OPENGL32.dll is insufficient, should fallback to osmesa
+    # macOS: No fallback mechanism to test, CI always uses osmesa (with VTK > 9.7.20260706), check cocoa is functional
+    - name: Check rendering backend logic
+      shell: bash
+      working-directory: ${{github.workspace}}/build
+      run: |
+        ${{ env.F3D_BUILD_BIN_PATH }} ../source/testing/data/dragon.vtu --output=Testing/Temporary/build_output.png --reference=../source/.github/baselines/build_output.png --resolution=300,300 --verbose
+
+    - name: Remove faulty OPENGL32.dll
+      if: runner.os == 'Windows'
+      shell: cmd
+      run: rm 'C:\Windows\system32\OPENGL32.dll'
+
+    # When running standard test on windows, use wgl
+    - name: Install Mesa opengl instead
+      if: runner.os == 'Windows'
+      uses: f3d-app/install-mesa-windows-action@v4
+      with:
+        path: C:\Windows\system32
+
+    # When running standard test with auto rendering backend on linux, use glx
+    - name: Run Xvfb ubuntu
+      if: |
+        runner.os == 'Linux' &&
+        inputs.rendering_backend == 'auto'
+      shell: bash
+      run: Xvfb $DISPLAY -screen 0 1280x1024x24 &
+
+    # numpy makes pytest crashing on Windows in the CI but not locally, skipping for now
+    - name: Set CI test exception for Windows
+      if: runner.os == 'Windows'
+      shell: bash
+      run: echo "F3D_CTEST_EXCEPTIONS=(test_scene_zero_copy)" >> $GITHUB_ENV
+
+    # Regression in Mesa without VTK workaround
+    # https://gitlab.freedesktop.org/mesa/mesa/-/work_items/15660
+    # https://gitlab.kitware.com/vtk/vtk/-/merge_requests/13207
+    - name: Set CI test exception for Linux
+      if: |
+        runner.os == 'Linux' &&
+        inputs.vtk_version != 'commit' &&
+        inputs.rendering_backend != 'osmesa'
+      shell: bash
+      run: echo "F3D_CTEST_EXCEPTIONS=(TestVTICell|TestDefaultConfigFilePipedSTL|TestPipedVTICell|TestDefaultConfigFileVTI|TestDefaultConfigFilePLY|TestDefaultConfigTranslucent|TestScalarsCell|TestRaytracingDefaultConfigFile|TestInteractionCycleCellInvalidIndex|TestInteractionStochasticTAA|TestInteractionAndCLIBlending|TestInteractionConfigFileBindings|TestDefaultConfigFileAlembic|TestDefaultConfigFileDraco|TestDefaultConfigFileExodus|TestDefaultConfigFileVTKHDF|TestDefaultConfigFileWebIFC|TestThumbnailConfigFileWebIFC|TestFCStd|TestFCStdFaceColors|TestFCStdLink|TestFCStdReadWire|TestFCStd1x|TestFCStdTransparency|TestFCStdPartDesign|TestXCAFColors|TestXCAFColorsXBF|TestDefaultConfigFileOCCT|TestThumbnailConfigFileOCCT|TestDefaultConfigFileUSD|TestDefaultConfigFileSBET|TestDefaultConfigFileSLPK|TestInteractionCycleArraysCellsField|TestInteractionCycleArraysSameName)" >> $GITHUB_ENV
+
+    # Certain tests are failing on macOS software rendering
+    # OSMesa is used for VTK > 9.7.20260706, remove when it's dropped
+    - name: Set CI test exception for macOS x86_64
+      if: |
+        runner.os == 'macOS' &&
+        inputs.cpu == 'x86_64' &&
+        inputs.rendering_backend == 'auto'
+      shell: bash
+      run: echo "F3D_CTEST_EXCEPTIONS=(TestDXF)|(TestPipedDXF)|(TestScalarsCell)|(TestXCAFColors)|(TestFCStdFaceColors|TestFCStd1x|TestFCStdTransparency|TestFCStdPartDesign)|(TestInteractionAnimationSlow)|(TestInteractionFocalPointPickingPoints)|(TestInteractionCycleAnimation)|(TestInteractionCycleComp)|(TestGLTFRigArmature)|(TestInteractionNoModelScrollWheel)|(TestInteractionNoModelScrollBar)|(TestInteractionTAA)|(TestInteractionPointCloudTAA)|(TestInteractionStochasticTAA)|(TestInteractionCycleModeToDirect)" >> $GITHUB_ENV
+
+    # Certain tests are failing on macOS software rendering
+    # OSMesa is used for VTK > 9.7.20260706, remove when it's dropped
+    - name: Set CI test exception for macOS arm64
+      if: |
+        runner.os == 'macOS' &&
+        inputs.cpu == 'arm64' &&
+        inputs.rendering_backend == 'auto'
+      shell: bash
+      run: echo "F3D_CTEST_EXCEPTIONS=(TestLightRepresentation)|(TestDepthPeelingToneMapping)|(TestDepthPeeling)|(TestTextureColor)|(TestDXF)|(TestPipedDXF)|(TestScalarsCell)|(TestXCAFColors)|(TestFCStdFaceColors|TestFCStd1x|TestFCStdTransparency|TestFCStdPartDesign)|(TestGrid)|(TestConfig)|(TestGLTFDracoImporter)|(TestInteractionActors)|(TestInteractionFocalPointPickingPoints)|(TestInteractionCycleAnimation)|(TestInteractionAnimationSlow)|(TestInteractionConfigFileInteractions)|(TestGLTFRigArmature)|(TestInteractionRollCameraRotation)|(TestInteractionDragRotateVertical)|(TestInteractionCheatsheet)|(TestMaxSizeAboveMultiFile)|(TestAxesCustomColor)|(TestInteractionTAA)|(TestInteractionStochasticTAA)|(TestInteractionPointCloudTAA)|(TestSDKNotification)|(TestUnlitOBJOpacity)|(TestInteractionGridReflectionChanged)|(TestUSDRigArmatureWithOpacity)|(TestInteractionTextureCheckerBoardTAA)" >> $GITHUB_ENV
+
+    - name: Test
+      id: test
+      shell: bash
+      working-directory: ${{github.workspace}}/build
+      run: ctest -E "${{ env.F3D_CTEST_EXCEPTIONS }}" -C Release -j 2 --output-on-failure --no-tests=error --repeat until-pass:2 --output-junit junit.xml
+
+    - name: Upload Tests Artifact
+      if: failure()
+      uses: actions/upload-artifact@v7
+      with:
+        path: ./build/Testing/Temporary
+        name: f3d-tests-artifact-${{runner.os}}-${{inputs.vtk_version}}-${{inputs.build_type}}-${{inputs.cpu}}-${{inputs.bundle_label}}-${{inputs.static_label}}
+
+    - name: Generate summary
+      if: ${{ always() && steps.test.outcome == 'failure' }}
+      shell: bash
+      working-directory: ${{github.workspace}}
+      run: python source/utils/generate_summary.py --source_dir source --build_dir build --upload build/junit.xml >> $GITHUB_STEP_SUMMARY
+
+    - name: Install (ALL)
+      shell: bash
+      working-directory: ${{github.workspace}}/build
+      run: cmake --install .
+
+    - name: Install (mimetypes on Linux)
+      if: runner.os == 'Linux'
+      shell: bash
+      working-directory: ${{github.workspace}}/build
+      run: cmake --install . --component mimetypes
+
+    - name: Install optional component for libf3d
+      shell: bash
+      working-directory: ${{github.workspace}}/build
+      run: |
+        cmake --install . --component sdk
+        cmake --install . --component configuration
+        cmake --install . --component colormaps
+
+    - name: Build and configure python externally
+      if: |
+        inputs.optdeps_label == 'optdeps' &&
+        inputs.static_label == 'no-static'
+      shell: bash
+      working-directory: ${{github.workspace}}
+      run: |
+        cmake -Werror=dev -Werror=deprecated --warn-uninitialized -Df3d_DIR:PATH=$(pwd)/install/lib/cmake/f3d -DCMAKE_PREFIX_PATH:PATH=$(pwd)/dependencies/install/ -DBUILD_TESTING=ON -B build_python source/python
+        cmake --build build_python --config Release
+
+    - name: Configure libf3d examples (C++, C, Java)
+      if: inputs.static_label == 'no-static'
+      shell: bash
+      working-directory: ${{github.workspace}}
+      run: >
+        cmake -Werror=dev -Werror=deprecated --warn-uninitialized
+        -B build_examples -S source/examples/libf3d
+        -Df3d_DIR:PATH=$(pwd)/install/lib/cmake/f3d
+        -DBUILD_TESTING=ON
+        -DF3D_ENABLE_C_EXAMPLES=ON
+        -DF3D_ENABLE_JAVA_EXAMPLES=${{ (runner.os != 'macOS' || inputs.cpu == 'arm64') && inputs.optdeps_label == 'optdeps' && 'ON' || 'OFF' }}
+        -DF3D_EXAMPLES_EXTERNAL_GLFW=${{ (runner.os == 'Linux' && inputs.rendering_backend == 'auto') && 'ON' || 'OFF' }}
+        -DF3D_EXAMPLES_EXTERNAL_QT=${{ (runner.os == 'Linux' && inputs.rendering_backend == 'auto') && 'ON' || 'OFF' }}
+        -DF3D_EXAMPLES_EXTERNAL_FLTK=${{ (runner.os == 'Linux' && inputs.rendering_backend == 'auto') && 'ON' || 'OFF' }}
+
+    - name: Build libf3d examples
+      if: inputs.static_label == 'no-static'
+      shell: bash
+      working-directory: ${{github.workspace}}
+      run: cmake --build build_examples --config Release
+
+    # older VTK version create different renderings so they are not tested
+    - name: Test libf3d examples
+      if: inputs.static_label == 'no-static'
+      shell: bash
+      working-directory: ${{github.workspace}}
+      run: ctest --test-dir build_examples --no-tests=error -C Release -VV
+
+    # These use pkg-config directly instead of find_package(f3d), so they are built
+    # separately from the other examples with a plain Makefile instead of CMake.
+    - name: Build and run pkg-config examples
+      if: runner.os == 'Linux' && inputs.static_label == 'no-static'
+      shell: bash
+      working-directory: ${{github.workspace}}
+      run: |
+        export PKG_CONFIG_PATH=$(pwd)/install/lib/pkgconfig
+        export LD_LIBRARY_PATH=$(pwd)/dependencies/install/lib
+        for lang in c cpp; do
+          make -C source/examples/libf3d/$lang/pkgconfig
+          source/examples/libf3d/$lang/pkgconfig/check-engine-pkgconfig
+        done
+
+    - name: Install optional component f3d plugins
+      shell: bash
+      working-directory: ${{github.workspace}}/build
+      run: cmake --install . --component plugin_sdk
+
+      # CMAKE_MODULE_PATH is required because of
+      # https://github.com/AcademySoftwareFoundation/openvdb/issues/1160
+    - name: Build plugin examples
+      if: inputs.static_label == 'no-static'
+      shell: bash
+      working-directory: ${{github.workspace}}
+      run: |
+        cmake -Werror=dev -Werror=deprecated --warn-uninitialized -DCMAKE_MODULE_PATH=$(pwd)/dependencies/install/lib/cmake/OpenVDB/ -Df3d_DIR=$(pwd)/install/lib/cmake/f3d -DCMAKE_PREFIX_PATH:PATH=$(pwd)/dependencies/install/ -DCMAKE_INSTALL_PREFIX=$(pwd)/install/ -DBUILD_TESTING=ON -B build_plugins source/examples/plugins
+        cmake --build build_plugins --config Release
+
+    - name: Test plugin examples
+      if: inputs.static_label == 'no-static'
+      shell: bash
+      working-directory: ${{github.workspace}}
+      run: ctest --test-dir build_plugins --no-tests=error -C Release -VV
+
+    - name: Install plugin examples
+      if: inputs.static_label == 'no-static'
+      shell: bash
+      working-directory: ${{github.workspace}}
+      run: |
+        cmake --install build_plugins --config Release
+        cmake --install build_plugins --config Release --component configuration
+
+    # macOS needs VTK > 9.7.20260706 for proper grid rendering using osmesa
+    # this test works with VTK 9.6.1 otherwise
+    # camera-view-angle is needed because of: https://github.com/f3d-app/f3d/issues/3375
+    - name: Check Install
+      if: |
+        inputs.vtk_version == 'commit' && inputs.optdeps_label == 'optdeps' && inputs.cpu != 'arm64'
+      shell: bash
+      working-directory: ${{github.workspace}}/install
+      run: |
+        ${{ env.F3D_BIN_PATH }} ../source/testing/data/dragon.vtu --output=output/install_output.png --reference=../source/.github/baselines/install_output.png --resolution=300,300 --colormap-file=viridis --coloring-component=0 --dpi-aware=0 --verbose --rendering-backend=${{ inputs.rendering_backend }} --camera-view-angle=32.1111
+
+    # macOS needs VTK > 9.7.20260706 for proper grid rendering using osmesa
+    # this test works with VTK 9.6.1 otherwise
+    - name: Check Install plugins
+      if: |
+        inputs.vtk_version == 'commit' && inputs.optdeps_label == 'optdeps' && inputs.static_label == 'no-static'
+      shell: bash
+      working-directory: ${{github.workspace}}/install
+      run: |
+        ${{ env.F3D_BIN_PATH }} ../source/examples/plugins/example-plugin/data.expl --output=output/install_example_plugin_output.png --reference=../source/.github/baselines/install_example_plugin_output.png --resolution=300,300 --dpi-aware=0 --verbose --rendering-backend=${{ inputs.rendering_backend }}
+
+    - name: Check Install Windows Console Executable
+      if: |
+        inputs.vtk_version != 'v9.5.2' && runner.os == 'Windows'
+      shell: bash
+      working-directory: ${{github.workspace}}/install
+      run: |
+        ${{ env.F3D_CONSOLE_BIN_PATH }} ../source/testing/data/dragon.vtu --output=output/install_output.png --reference=../source/.github/baselines/install_output.png --resolution=300,300 --colormap-file=viridis --coloring-component=0 --dpi-aware=0 --verbose --rendering-backend=${{ inputs.rendering_backend }}
+
+    - name: Upload Tests Install Artifact
+      if: failure()
+      uses: actions/upload-artifact@v7
+      with:
+        path: ./install/output
+        name: f3d-tests-install-artifact-${{runner.os}}-${{inputs.vtk_version}}-${{inputs.build_type}}-${{inputs.cpu}}-${{inputs.bundle_label}}-${{inputs.static_label}}

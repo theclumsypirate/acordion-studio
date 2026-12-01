@@ -1,0 +1,362 @@
+#include "renderer.h"
+#include <QPainter>
+#include <QPen>
+#include <QColor>
+#include <QLinearGradient>
+#include <QPolygonF>
+#include <QFile>
+#include <QPointF>
+#include <QRectF>
+#include <cmath>
+#include <algorithm>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QJsonArray>
+
+// Free helper functions for polygon scaling and Synthesia-style overlay
+
+QPolygonF scalePoly(const QPolygonF &src, double sx, double sy) {
+    QPolygonF result;
+    for (const QPointF &q : src) result << QPointF(q.x() * sx, q.y() * sy);
+    return result;
+}
+
+QPolygonF tightPoly(const QPolygonF &poly) {
+    QRectF r = poly.boundingRect();
+    QPointF c = r.center();
+    QPolygonF tight;
+    for (const QPointF &q : poly)
+        tight << QPointF(c.x() + (q.x() - c.x()) * 0.95, c.y() + (q.y() - c.y()) * 0.97);
+    return tight;
+}
+
+QPolygonF glowPoly(const QPolygonF &poly) {
+    QRectF r = poly.boundingRect();
+    QPointF c = r.center();
+    QPolygonF glow;
+    for (const QPointF &q : poly)
+        glow << QPointF(c.x() + (q.x() - c.x()) * 1.06, c.y() + (q.y() - c.y()) * 1.08);
+    return glow;
+}
+
+QPolygonF shadowPoly(const QPolygonF &tight) {
+    QPolygonF shadow;
+    for (const QPointF &q : tight) shadow << QPointF(q.x(), q.y() + 2);
+    return shadow;
+}
+
+// Synthesia-style key highlight with glow, shadow, gradient, edge highlight
+QImage highlightPoly(const QImage &base, const QPolygonF &poly) {
+    if (poly.isEmpty()) return base;
+    QImage result = base.copy();
+    QPainter p(&result);
+    p.setRenderHint(QPainter::Antialiasing, true);
+
+    QPolygonF tight = tightPoly(poly);
+    QPolygonF glow = glowPoly(poly);
+    QPolygonF shadow = shadowPoly(tight);
+
+    // Glow
+    QPainter gp(&result);
+    gp.setRenderHint(QPainter::Antialiasing, true);
+    gp.setPen(Qt::NoPen);
+    gp.setBrush(QColor(170, 210, 255, 18));
+    gp.drawPolygon(glow);
+
+    // Shadow
+    QPainter sp(&result);
+    sp.setRenderHint(QPainter::Antialiasing);
+    sp.setPen(Qt::NoPen);
+    sp.setBrush(QColor(15, 30, 50, 25));
+    sp.drawPolygon(shadow);
+
+    // Gradient tint
+    QRectF r = tight.boundingRect();
+    QPainter tp(&result);
+    tp.setRenderHint(QPainter::Antialiasing);
+    tp.setCompositionMode(QPainter::CompositionMode_SourceOver);
+    tp.setClipRegion(QRegion(QPolygon(tight.toPolygon())));
+
+    QLinearGradient grad(QPointF(r.left(), r.top()), QPointF(r.left(), r.bottom()));
+    grad.setColorAt(0.0, QColor(180, 210, 255, 18));
+    grad.setColorAt(0.55, QColor(210, 230, 255, 28));
+    grad.setColorAt(1.0, QColor(210, 240, 255, 36));
+    tp.setBrush(QBrush(grad));
+    tp.setPen(QPen(QColor(240, 248, 255, 45), 1.0));
+    tp.drawPolygon(tight);
+
+    // Edge highlight
+    QPainter ep(&result);
+    ep.setRenderHint(QPainter::Antialiasing);
+    ep.setPen(QPen(QColor(240, 248, 255, 45), 1.0));
+    ep.drawLine(tight[0], tight[1]);
+
+    // Contact shadow
+    QPainter sp2(&result);
+    sp2.setRenderHint(QPainter::Antialiasing);
+    sp2.setPen(Qt::NoPen);
+    sp2.setBrush(QColor(10, 25, 45, 25));
+    QPolygonF shadowPoly;
+    for (const QPointF &q : tight) {
+        shadowPoly << QPointF(q.x(), q.y() + 1.5);
+    }
+    sp2.drawPolygon(shadowPoly);
+
+    return result;
+}
+
+// Synthesia-style bass button highlight with glow, shadow, gradient, edge highlight
+QImage highlightBass(const QImage &base, const QPolygonF &poly) {
+    if (poly.isEmpty()) return base;
+    QImage result = base.copy();
+    QPainter p(&result);
+    p.setRenderHint(QPainter::Antialiasing, true);
+
+    QPolygonF tight = tightPoly(poly);
+    QRectF r = poly.boundingRect();
+    QPointF c = poly.boundingRect().center();
+
+    // Glow
+    QPolygonF glow;
+    for (const QPointF &q : poly)
+        glow << QPointF(c.x() + (q.x() - c.x()) * 1.08, c.y() + (q.y() - c.y()) * 1.10);
+    QPainter gp(&result);
+    gp.setRenderHint(QPainter::Antialiasing);
+    gp.setPen(Qt::NoPen);
+    gp.setBrush(QColor(170, 210, 255, 18));
+    gp.drawPolygon(glow);
+
+    // Shadow
+    QPolygonF shadow;
+    for (const QPointF &q : tight)
+        shadow << QPointF(q.x(), q.y() + 1.5);
+    QPainter sp(&result);
+    sp.setRenderHint(QPainter::Antialiasing);
+    sp.setPen(Qt::NoPen);
+    sp.setBrush(QColor(15, 30, 50, 25));
+    sp.drawPolygon(shadow);
+
+    // Mask for bass button area
+    QImage mask(result.size(), QImage::Format_Alpha8);
+    mask.fill(0);
+    QPainter mp(&mask);
+    mp.setRenderHint(QPainter::Antialiasing);
+    mp.setBrush(Qt::white);
+    QPolygonF localPoly = tight.translated(-tight.boundingRect().topLeft());
+    mp.drawPolygon(localPoly);
+
+    // Gradient tint
+    QImage tint(result.size(), QImage::Format_ARGB32_Premultiplied);
+    tint.fill(0);
+    int y0 = tight.boundingRect().top(), y1 = tight.boundingRect().bottom();
+    for (int y = y0; y <= y1 && y < result.height(); ++y) {
+        float t = (y - y0) / std::max(1.0, static_cast<double>(y1 - y0));
+        float v = 0.45 + 0.55 * (y - y0) / std::max(1.0, static_cast<double>(y1 - y0));
+        int r = int(180 + 55 * std::min(v, 1.0f));
+        int g = int(210 + 40 * std::min(v, 1.0f));
+        int b = 255;
+        int a = int(16 + 24 * std::min(v, 1.0f));
+        for (int x = 0; x < result.width(); ++x) {
+            if (mask.pixelColor(x, y).alpha() > 0) {
+                tint.setPixelColor(x, y, QColor(r, g, b, a));
+            }
+        }
+    }
+    QPainter tp(&result);
+    tp.setRenderHint(QPainter::Antialiasing);
+    tp.setClipRegion(QRegion(QPolygon(tight.toPolygon())));
+    tp.drawImage(0, 0, tint);
+
+    // Edge highlight
+    QPainter ep(&result);
+    ep.setRenderHint(QPainter::Antialiasing);
+    ep.setPen(QPen(QColor(240, 248, 255, 40), 1.0));
+    ep.drawLine(tight[0], tight[1]);
+
+    return result;
+}
+
+Renderer::Renderer(QWidget *parent) : QWidget(parent) {
+    setAttribute(Qt::WA_OpaquePaintEvent);
+    setAttribute(Qt::WA_NoSystemBackground);
+}
+
+Renderer::~Renderer() {}
+
+bool Renderer::loadModel(const QString &path, QString *error) {
+    m_baseImg = QImage(path);
+    if (m_baseImg.isNull()) {
+        if (error) *error = "Cannot load base image: " + path;
+        return false;
+    }
+    // Load key polygons from key_map.json
+    QFile kmFile("assets/key_map.json");
+    if (kmFile.open(QIODevice::ReadOnly)) {
+        QJsonDocument doc = QJsonDocument::fromJson(kmFile.readAll());
+        QJsonObject kmRoot = doc.object();
+        
+        // Load key polygons
+        QJsonArray keysArray = kmRoot.value("keys").toArray();
+        m_keyPoly.clear();
+        m_blackKeyPoly.clear();
+        for (const QJsonValue &v : keysArray) {
+            QJsonObject k = v.toObject();
+            QPolygonF poly;
+            if (k.value("poly").isArray()) {
+                QJsonArray polyArr = k.value("poly").toArray();
+                for (const QJsonValue &val : polyArr) {
+                    QJsonArray q = val.toArray();
+                    if (q.size() >= 2) poly << QPointF(q[0].toDouble(), q[1].toDouble());
+                }
+            }
+            if (!poly.isEmpty()) {
+                m_keyPoly[k.value("name").toString()] = poly;
+                // Check if it's a black key (has 'half' field)
+                if (k.contains("half")) {
+                    m_blackKeyPoly[k.value("name").toString()] = poly;
+                }
+            }
+        }
+        
+        // Load bass polygons
+        QJsonArray bassArray = kmRoot.value("bass").toArray();
+        m_bassPoly.clear();
+        for (const QJsonValue &b : bassArray) {
+            QJsonObject bj = b.toObject();
+            QPolygonF poly;
+            if (bj.value("poly").isArray()) {
+                QJsonArray polyArr = bj.value("poly").toArray();
+                for (const QJsonValue &val : polyArr) {
+                    QJsonArray q = val.toArray();
+                    if (q.size() >= 2) poly << QPointF(q[0].toDouble(), q[1].toDouble());
+                }
+            }
+            if (!poly.isEmpty()) {
+                m_bassPoly[bj.value("name").toString()] = poly;
+            }
+        }
+    }
+    m_ready = true;
+    update();
+    return true;
+}
+
+void Renderer::setActiveNotes(const QSet<QString> &notes) {
+    if (m_activeNotes != notes) {
+        m_activeNotes = notes;
+        update();
+    }
+}
+
+QSet<QString> Renderer::activeNotes() const {
+    return m_activeNotes;
+}
+
+void Renderer::setActiveBass(const QSet<QString> &notes) {
+    if (m_activeBass != notes) {
+        m_activeBass = notes;
+        update();
+    }
+}
+
+void Renderer::setSqueeze(float v) {
+    m_squeeze = std::clamp(v, 0.35f, 1.6f);
+    update();
+}
+
+float Renderer::squeeze() const {
+    return m_squeeze;
+}
+
+bool Renderer::isReady() const {
+    return m_ready;
+}
+
+int Renderer::primitiveCount() const {
+    return m_ready ? 1 : 0;
+}
+
+QImage Renderer::grabFramebuffer() const {
+    QImage img(size(), QImage::Format_RGBA8888);
+    QPainter p(&img);
+    p.setRenderHint(QPainter::Antialiasing, true);
+    p.drawImage(rect(), m_baseImg.scaled(size(), Qt::KeepAspectRatio, Qt::SmoothTransformation));
+    renderScene(p);
+    return img;
+}
+
+void Renderer::resizeEvent(QResizeEvent *event) {
+    QWidget::resizeEvent(event);
+    update();
+}
+
+void Renderer::paintEvent(QPaintEvent *event) {
+    Q_UNUSED(event);
+    if (!m_ready) return;
+
+    QPainter p(this);
+    // Draw base image
+    p.drawImage(rect(), m_baseImg.scaled(size(), Qt::KeepAspectRatio, Qt::SmoothTransformation));
+
+    renderScene(p);
+}
+
+void Renderer::renderScene(QPainter &p) const {
+    p.setRenderHint(QPainter::Antialiasing, true);
+
+    // Draw base image
+    p.drawImage(rect(), m_baseImg.scaled(size(), Qt::KeepAspectRatioByExpanding, Qt::SmoothTransformation));
+
+    // Keys with highlighting
+    for (const QString &n : m_activeNotes) {
+        if (m_keyPoly.contains(n)) {
+            QPolygonF poly = scalePoly(m_keyPoly.value(n), width() / 1600.0, height() / 900.0);
+            // Draw glow
+            QPolygonF glow = glowPoly(poly);
+            p.setRenderHint(QPainter::Antialiasing, true);
+            p.setPen(Qt::NoPen);
+            p.setBrush(QColor(170, 210, 255, 18));
+            p.drawPolygon(glow);
+            // Draw tint
+            QRectF r = poly.boundingRect();
+            p.setRenderHint(QPainter::Antialiasing);
+            p.setCompositionMode(QPainter::CompositionMode_SourceOver);
+            p.setClipRegion(QRegion(QPolygon(poly.toPolygon())));
+            QLinearGradient grad(QPointF(r.left(), r.top()), QPointF(r.left(), r.bottom()));
+            grad.setColorAt(0.0, QColor(180, 210, 255, 18));
+            grad.setColorAt(0.55, QColor(210, 230, 255, 28));
+            grad.setColorAt(1.0, QColor(210, 240, 255, 36));
+            p.setBrush(QBrush(grad));
+            p.setPen(QPen(QColor(240, 248, 255, 45), 1.0));
+            p.drawPolygon(poly);
+            // Edge highlight
+            p.setPen(QPen(QColor(240, 248, 255, 45), 1.0));
+            p.drawLine(poly[0], poly[1]);
+        }
+    }
+
+    // Bass buttons
+    for (const QString &b : m_activeBass) {
+        if (m_bassPoly.contains(b)) {
+            QPolygonF poly = scalePoly(m_bassPoly.value(b), width() / 1600.0, height() / 900.0);
+            // Draw glow
+            QPolygonF glow;
+            QRectF r = poly.boundingRect();
+            QPointF c = r.center();
+            for (const QPointF &q : poly)
+                glow << QPointF(c.x() + (q.x() - c.x()) * 1.08, c.y() + (q.y() - c.y()) * 1.10);
+            p.setRenderHint(QPainter::Antialiasing, true);
+            p.setPen(Qt::NoPen);
+            p.setBrush(QColor(170, 210, 255, 18));
+            p.drawPolygon(glow);
+            // Shadow
+            QPolygonF shadow;
+            for (const QPointF &q : poly)
+                shadow << QPointF(q.x(), q.y() + 1.5);
+            p.setRenderHint(QPainter::Antialiasing, true);
+            p.setPen(Qt::NoPen);
+            p.setBrush(QColor(15, 30, 50, 25));
+            p.drawPolygon(shadow);
+        }
+    }
+}

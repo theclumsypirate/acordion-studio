@@ -1,0 +1,15 @@
+NAME
+  f3d::vtkextOCCT
+DESCRIPTION
+  A VTK module for the OCCT plugin
+DEPENDS
+  f3d::vtkext
+  VTK::IOCore
+  VTK::IOXMLParser
+  VTK::CommonCore
+  VTK::CommonDataModel
+  VTK::CommonExecutionModel
+  VTK::FiltersGeneral
+TEST_DEPENDS
+  VTK::TestingCore
+  VTK::CommonDataModel

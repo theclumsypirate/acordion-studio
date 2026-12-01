@@ -1,0 +1,6 @@
+set(__QT_DEPLOY_TARGET_acordion-cli-fast_FILE /home/dani/test_123/acordeon-qt/src/cli_fast/acordion-cli-fast)
+set(__QT_DEPLOY_TARGET_acordion-cli-fast_TYPE EXECUTABLE)
+set(__QT_DEPLOY_TARGET_acordeon-qt_FILE /home/dani/test_123/acordeon-qt/acordeon-qt)
+set(__QT_DEPLOY_TARGET_acordeon-qt_TYPE EXECUTABLE)
+set(__QT_DEPLOY_TARGET_acordeon-capture_FILE /home/dani/test_123/acordeon-qt/acordeon-capture)
+set(__QT_DEPLOY_TARGET_acordeon-capture_TYPE EXECUTABLE)

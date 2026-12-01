@@ -1,0 +1,20 @@
+SoundFont "stradella_extended.sf2"
+Copyright (c) 2026
+
+Licensed under Creative Commons Attribution-NonCommercial 4.0 International (CC BY NC 4.0).
+
+You are free to:
+- Share: copy and redistribute the material in any medium or format
+- Adapt: remix, transform, and build upon the material
+
+Under the following terms:
+- Attribution: You must give appropriate credit, provide a link to the license, and indicate if changes were made. You may do so in any reasonable manner, but not in any way that suggests the licensor endorses you or your use.
+- NonCommercial: You may not use the material for commercial purposes.
+
+No additional restrictions: You may not apply legal terms or technological measures that legally restrict others from doing anything the license permits.
+
+However, the original SoundFont contains:
+- Stradella bass preset (program 0): 120 real buttons with Stradella bass layout
+- Accordion Melody preset (program 1): 41 chromatic notes (MIDI 41-81)
+
+Originally hosted at: https://github.com/theclumsypirate/acordion-studio

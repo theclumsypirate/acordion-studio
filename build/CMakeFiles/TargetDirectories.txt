@@ -1,0 +1,13 @@
+/home/dani/test_123/acordeon-qt/build/CMakeFiles/acordeon-qt.dir
+/home/dani/test_123/acordeon-qt/build/CMakeFiles/acordeon-capture.dir
+/home/dani/test_123/acordeon-qt/build/CMakeFiles/edit_cache.dir
+/home/dani/test_123/acordeon-qt/build/CMakeFiles/rebuild_cache.dir
+/home/dani/test_123/acordeon-qt/build/CMakeFiles/acordeon-qt_autogen_timestamp_deps.dir
+/home/dani/test_123/acordeon-qt/build/CMakeFiles/acordeon-qt_autogen.dir
+/home/dani/test_123/acordeon-qt/build/CMakeFiles/acordeon-capture_autogen_timestamp_deps.dir
+/home/dani/test_123/acordeon-qt/build/CMakeFiles/acordeon-capture_autogen.dir
+/home/dani/test_123/acordeon-qt/build/src/cli_fast/CMakeFiles/acordion-cli-fast.dir
+/home/dani/test_123/acordeon-qt/build/src/cli_fast/CMakeFiles/edit_cache.dir
+/home/dani/test_123/acordeon-qt/build/src/cli_fast/CMakeFiles/rebuild_cache.dir
+/home/dani/test_123/acordeon-qt/build/src/cli_fast/CMakeFiles/acordion-cli-fast_autogen_timestamp_deps.dir
+/home/dani/test_123/acordeon-qt/build/src/cli_fast/CMakeFiles/acordion-cli-fast_autogen.dir

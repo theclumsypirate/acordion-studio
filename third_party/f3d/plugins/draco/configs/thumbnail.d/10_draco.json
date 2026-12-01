@@ -1,0 +1,10 @@
+[
+  {
+    "match-type": "glob",
+    "match": "*.drc",
+    "options": {
+      "coloring-mode": "scivis",
+      "load-plugins": "draco"
+    }
+  }
+]

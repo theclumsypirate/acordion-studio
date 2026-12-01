@@ -1,0 +1,12 @@
+[
+  {
+    "match-type": "glob",
+    "match": "*.ifc",
+    "options": {
+      "load-plugins": "webifc",
+      "coloring-mode": "direct",
+      "coloring-array": "Colors",
+      "coloring-field": "cells"
+    }
+  }
+]

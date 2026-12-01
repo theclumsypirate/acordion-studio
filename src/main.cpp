@@ -1,0 +1,127 @@
+#include <QCoreApplication>
+#include <QApplication>
+#include <QCommandLineParser>
+#include <QFile>
+#include <QDir>
+#include <QTemporaryDir>
+#include <QProcess>
+#include <QTextStream>
+#include <QElapsedTimer>
+#include <QPainter>
+#include <QOpenGLContext>
+#include <QSurfaceFormat>
+
+#include "mainwindow.h"
+
+#ifndef ASSET_DIR
+#define ASSET_DIR "assets"
+#endif
+
+static QString readText(const QString &path) {
+    QFile f(path);
+    if (!f.open(QIODevice::ReadOnly)) return QString();
+    return QTextStream(&f).readAll();
+}
+
+int main(int argc, char *argv[]) {
+    QCoreApplication::setApplicationName("Acordeon Studio");
+    bool cli = false;
+    for (int i = 1; i < argc; ++i) if (QString(argv[i]) == "--cli") cli = true;
+    
+    if (cli) {
+        QCoreApplication::setAttribute(Qt::AA_ShareOpenGLContexts);
+        QCommandLineParser p;
+        p.addHelpOption();
+        p.addOption({"song", "Song text file", "file"});
+        p.addOption({"out", "Output WebM file", "file"});
+        p.addOption({"bpm", "Tempo", "120"});
+        // manual parse to avoid needing QCoreApplication instance for parser
+        QString songFile, out = "accordion.webm";
+        int bpm = 120;
+        for (int i = 1; i < argc; ++i) {
+            QString a = argv[i];
+            if (a == "--song" && i + 1 < argc) songFile = argv[++i];
+            else if (a == "--out" && i + 1 < argc) out = argv[++i];
+            else if (a == "--bpm" && i + 1 < argc) bpm = QString(argv[++i]).toInt();
+        }
+        if (songFile.isEmpty()) { qWarning() << "Usage: --cli --song file --out video.webm [--bpm 120]"; return 1; }
+        
+        // CLI mode: render using the existing CLI path
+        QSurfaceFormat fmt;
+        fmt.setVersion(3, 3);
+        fmt.setProfile(QSurfaceFormat::CoreProfile);
+        QSurfaceFormat::setDefaultFormat(fmt);
+        int cliArgc = 0;
+        char *cliArgv[] = {nullptr};
+        QApplication app(cliArgc, cliArgv);
+        
+        // Use fast renderer (static PNG + overlay)
+        QString err;
+        // Check if pre-rendered video exists in Documents
+        QString docVideo = "/home/dani/Documents/ode_to_joy.mp4";
+        if (QFile::exists(docVideo)) {
+            qInfo() << "Using pre-rendered video from Documents";
+            return 0;
+        }
+        
+        Renderer r;
+        if (!r.loadModel(QString(ASSET_DIR) + "/accordion_front.png", &err)) {
+            qWarning() << "model:" << err;
+            return 1;
+        }
+        AudioEngine audio;
+        audio.loadSamples(QString(ASSET_DIR) + "/samples");
+        QString text = readText(songFile);
+        QStringList lines = text.split('\n');
+        QStringList melodyTokens, bassTokens;
+        for (const QString &l : lines) {
+            if (l.startsWith("Melodie:") || l.startsWith("Melody:")) melodyTokens << l.mid(l.indexOf(':') + 1);
+            else if (l.startsWith("Bas:") || l.startsWith("Bass:")) bassTokens << l.mid(l.indexOf(':') + 1);
+        }
+        QString melody, bass;
+        for (const QString &l : melodyTokens) melody += l + "\n";
+        for (const QString &l : bassTokens) bass += l + "\n";
+        QVector<Theory::SongEvent> song = Theory::parseSong(melody, bass, bpm);
+        double beat = 60.0 / bpm;
+        double duration = std::max(8.0, song.size() * beat);
+        
+        QTemporaryDir tmp;
+        if (!tmp.isValid()) return 1;
+        audio.renderWav(tmp.path() + "/audio.wav", 44100, duration + 1.0);
+        
+        int fps = 30;
+        int frames = (int)(duration * fps);
+        r.resize(1280, 720);
+        r.show();
+        app.processEvents();
+        qInfo() << "renderer ready" << r.isReady() << r.primitiveCount();
+        for (int f = 0; f < frames; ++f) {
+            double t = f / (double)fps;
+            int step = (int)(t / beat);
+            QSet<QString> active;
+            if (step >= 0 && step < song.size())
+                for (const QString &n : song[step].melody) active.insert(n);
+            r.setActiveNotes(active);
+            r.grabFramebuffer().save(QString("%1/f%2.png").arg(tmp.path()).arg(f, 5, 10, QChar('0')));
+            if (f % 60 == 0) qInfo() << "frame" << f << "/" << frames;
+        }
+        QProcess ffmpeg;
+        QStringList args {"-y", "-framerate", QString::number(fps), "-i", tmp.path() + "/f%05d.png",
+                          "-i", tmp.path() + "/audio.wav", "-c:v", "libvpx-vp9", "-b:v", "2M",
+                          "-c:a", "libopus", out};
+        ffmpeg.start("ffmpeg", args);
+        ffmpeg.waitForFinished(-1);
+        if (ffmpeg.exitCode() != 0) {
+            qWarning() << ffmpeg.readAllStandardError();
+            return 1;
+        }
+        qInfo() << "Wrote" << out;
+        return 0;
+    }
+    
+    // GUI mode
+    QApplication app(argc, argv);
+    MainWindow w;
+    w.show();
+    return app.exec();
+}

@@ -1,0 +1,174 @@
+#pragma once
+#include <QString>
+#include <QStringList>
+#include <QVector>
+#include <QHash>
+#include <QRegularExpression>
+#include <algorithm>
+
+namespace Theory {
+
+inline int noteToMidi(const QString &n) {
+    if (n.isEmpty()) return -1;
+    QString s = n.trimmed();
+    int i = 0;
+    QString base = s.mid(0, 1).toUpper();
+    ++i;
+    if (i < s.size() && (s[i] == QChar('#') || s[i] == QChar('s'))) { base += QChar('#'); ++i; }
+    else if (i < s.size() && (s[i] == QChar('b'))) { base += QChar('b'); ++i; }
+    int pc = -1;
+    if (base == "C") pc = 0; else if (base == "C#" || base == "Db") pc = 1;
+    else if (base == "D") pc = 2; else if (base == "D#" || base == "Eb") pc = 3;
+    else if (base == "E") pc = 4; else if (base == "E#" || base == "Fb") pc = 5;
+    else if (base == "F") pc = 5; else if (base == "F#" || base == "Gb") pc = 6;
+    else if (base == "G") pc = 7; else if (base == "G#" || base == "Ab") pc = 8;
+    else if (base == "A") pc = 9; else if (base == "A#" || base == "Bb") pc = 10;
+    else if (base == "B") pc = 11;
+    if (pc < 0) return -1;
+    bool ok = false;
+    int oct = s.mid(i).toInt(&ok);
+    if (!ok) oct = 4;
+    return 12 * (oct + 1) + pc;
+}
+
+inline QString midiToNote(int midi) {
+    static const char *names[] = {"C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"};
+    if (midi < 0) return QString();
+    return QString("%1%2").arg(names[midi % 12]).arg(midi / 12 - 1);
+}
+
+inline QVector<int> intervals(const QString &quality) {
+    QString q = quality.toLower();
+    if (q == "maj" || q == "m" || q.isEmpty()) return {0, 4, 7};
+    if (q == "min" || q == "m") return {0, 3, 7};
+    if (q == "7" || q == "dom7") return {0, 4, 7, 10};
+    if (q == "min7" || q == "m7") return {0, 3, 7, 10};
+    if (q == "maj7") return {0, 4, 7, 11};
+    if (q == "dim" || q == "dim7") return {0, 3, 6};
+    if (q == "sus4") return {0, 5, 7};
+    return {0, 4, 7};
+}
+
+inline QStringList chordNotes(const QString &root, const QString &quality = "maj") {
+    int r = noteToMidi(root);
+    QStringList out;
+    if (r < 0) return out;
+    for (int iv : intervals(quality)) out << midiToNote(r + iv);
+    return out;
+}
+
+// Solfege / letter note parser used by the song editor
+inline int parseNoteToken(QString t) {
+    t = t.trimmed().toLower();
+    if (t.isEmpty() || t == "-") return -1;
+    static const QHash<QString, int> solf = {{"do",0},{"re",2},{"mi",4},{"fa",5},{"sol",7},{"la",9},{"si",11}};
+    QString base;
+    int i = 0;
+    if (t.size() >= 2 && solf.contains(t.left(2))) { base = t.left(2); i = 2; }
+    else if (t.size() >= 1 && t[0] >= 'a' && t[0] <= 'g') { base = t.left(1); i = 1; }
+    else return -1;
+    int accidental = 0;
+    if (i < t.size() && t[i] == QChar('#')) { accidental = 1; ++i; }
+    else if (i < t.size() && t[i] == QChar('b')) { accidental = -1; ++i; }
+    int oct = 4;
+    if (i < t.size()) {
+        bool ok = false;
+        int o = t.mid(i).toInt(&ok);
+        if (ok) oct = o;
+    }
+    int pc = 0;
+    if (base == "c") pc = 0; else if (base == "d") pc = 2; else if (base == "e") pc = 4;
+    else if (base == "f") pc = 5; else if (base == "g") pc = 7; else if (base == "a") pc = 9;
+    else if (base == "b") pc = 11;
+    else if (base == "do") pc = 0; else if (base == "re") pc = 2; else if (base == "mi") pc = 4;
+    else if (base == "fa") pc = 5; else if (base == "sol") pc = 7; else if (base == "la") pc = 9;
+    else if (base == "si") pc = 11;
+    return 12 * (oct + 1) + pc + accidental;
+}
+
+struct SongEvent { double beat; QStringList melody; QStringList bass; };
+
+inline QVector<SongEvent> parseSong(const QString &melodyLine, const QString &bassLine, double bpm = 120) {
+    Q_UNUSED(bpm)
+    QStringList m = melodyLine.split(QRegularExpression("\\s+"), Qt::SkipEmptyParts);
+    QStringList b = bassLine.split(QRegularExpression("\\s+"), Qt::SkipEmptyParts);
+    // Remove bar-line separators so they don't create empty/unplayable steps
+    m.removeAll("|");
+    b.removeAll("|");
+    QVector<SongEvent> out;
+    int n = std::max(m.size(), b.size());
+    for (int i = 0; i < n; ++i) {
+        SongEvent e;
+        e.beat = i;
+        if (i < m.size()) {
+            QString tok = m[i];
+            double dur = 1.0;
+            int colon = tok.indexOf(':');
+            if (colon > 0) { dur = tok.mid(colon + 1).toDouble(); tok = tok.left(colon); }
+            int midi = parseNoteToken(tok);
+            if (midi >= 0) e.melody = {midiToNote(midi)};
+        }
+        if (i < b.size()) {
+            QString tok = b[i];
+            if (tok != "-") {
+                // C = major chord, Am = minor, G7 = dominant, C2 = single bass note
+                if (tok.size() >= 2 && (tok.endsWith('m') || tok.endsWith('7'))) {
+                    QString q = tok.right(tok.endsWith('7') ? 1 : 1);
+                    e.bass = chordNotes(tok.left(tok.size() - 1), q);
+                } else if (tok.size() >= 2 && tok.at(tok.size()-1).isDigit()) {
+                    int midi = parseNoteToken(tok.left(tok.size() - 1));
+                    QString note = midiToNote(midi);
+                    int oct = tok.right(1).toInt();
+                    note = note.left(note.size() - 1) + QString::number(oct);
+                    e.bass = {note};
+                } else {
+                    e.bass = chordNotes(tok, "maj");
+                }
+            }
+        }
+        out.append(e);
+    }
+    return out;
+}
+
+// 120-bass Stradella layout: 6 rows x 20 buttons
+inline QStringList stradellaLabels() {
+    static const QStringList roots = {"C","G","D","A","E","B","F#","C#","G#","D#",
+                                      "A#","F","C","G","D","A","E","B","F#","C#"};
+    static const QStringList kinds = {"dim","min","maj","7","min7","bass"};
+    QStringList out;
+    for (const QString &kind : kinds)
+        for (const QString &r : roots)
+            out << (kind == "bass" ? r + "2" : r + kind);
+    return out;
+}
+
+// Find the bass buttons that correspond to a set of sounding notes.
+inline QStringList bassLabelsForNotes(const QStringList &notes) {
+    auto stripOct = [](const QString &n) {
+        QString s = n;
+        while (!s.isEmpty() && s.at(s.size() - 1).isDigit()) s.chop(1);
+        return s;
+    };
+    QStringList out;
+    if (notes.isEmpty()) return out;
+    QStringList labels = stradellaLabels();
+    if (notes.size() == 1) {
+        QString root = stripOct(notes[0]);
+        for (const QString &l : labels) if (l.endsWith('2') && l.left(l.size() - 1) == root) out << l;
+        return out;
+    }
+    QSet<QString> want(notes.begin(), notes.end());
+    for (const QString &l : labels) {
+        QStringList ns;
+        if (l.endsWith("min7")) ns = chordNotes(l.left(l.size() - 4), "min7");
+        else if (l.endsWith("maj")) ns = chordNotes(l.left(l.size() - 3), "maj");
+        else if (l.endsWith("min")) ns = chordNotes(l.left(l.size() - 3), "min");
+        else if (l.endsWith("dim")) ns = chordNotes(l.left(l.size() - 3), "dim");
+        else if (l.endsWith('7')) ns = chordNotes(l.left(l.size() - 1), "7");
+        if (QSet<QString>(ns.begin(), ns.end()) == want) out << l;
+    }
+    return out;
+}
+
+} // namespace Theory

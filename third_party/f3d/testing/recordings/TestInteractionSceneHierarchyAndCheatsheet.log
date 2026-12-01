@@ -1,0 +1,11 @@
+# StreamVersion 1.2
+
+# Enable scene hierarchy by pressing H
+KeyPressEvent 87 120 0 72 1 H 0
+CharEvent 87 120 0 72 1 H 0
+KeyReleaseEvent 87 120 0 72 1 H 0
+
+# F1
+KeyPressEvent 87 120 0 104 1 F1 0
+CharEvent 87 120 0 104 1 F1 0
+KeyReleaseEvent 87 120 0 104 1 F1 0

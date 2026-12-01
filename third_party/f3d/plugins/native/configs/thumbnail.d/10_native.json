@@ -1,0 +1,81 @@
+[
+  {
+    "match-type": "glob",
+    "match": "*.{dcm,nrrd,mhd,mha,vti}",
+    "options": {
+      "coloring-mode": "scivis",
+      "volume": true
+    }
+  },
+  {
+    "match-type": "glob",
+    "match": "*.{3ds,stl}",
+    "options": {
+      "up": "+Z",
+      "camera-direction": "-1,1,-0.5"
+    }
+  },
+  {
+    "match-type": "glob",
+    "match": "*.{stl,gml,pts,vtp,vtu,vtr,vti,vts,vtm}",
+    "options": {
+      "coloring-mode": "scivis"
+    }
+  },
+  {
+    "match-type": "glob",
+    "match": "*.ply",
+    "options": {
+      "coloring-mode": "direct",
+      "blending": "ddp"
+    }
+  },
+  {
+    "match-type": "glob",
+    "match": "*.{splat,spz,sog}",
+    "options": {
+      "point-sprites": "gaussian",
+      "point-sprites-absolute-size": true,
+      "point-sprites-size": 1,
+      "coloring-mode": "direct",
+      "coloring-array": "color",
+      "tone-mapping": false,
+      "grid": false,
+      "anti-aliasing": "none",
+      "blending": "sort"
+    }
+  },
+  {
+    "match-type": "glob",
+    "match": "*.splat",
+    "options": {
+      "up": "-Y",
+      "camera-position": "0,1,-5.2",
+      "camera-focal-point": "0,1,0"
+    }
+  },
+  {
+    "match-type": "glob",
+    "match": "*.spz",
+    "options": {
+      "camera-position": "0,1,4",
+      "camera-focal-point": "0,0,0"
+    }
+  },
+  {
+    "match-type": "glob",
+    "match": "*.{tga,hdr,webp,exr}",
+    "options": {
+      "camera-direction": "0,0,-1",
+      "camera-orthographic": true,
+      "interaction-style": "2d"
+    }
+  },
+  {
+    "match-type": "glob",
+    "match": "*.mdl",
+    "options": {
+      "up": "+Z"
+    }
+  }
+]

@@ -1,0 +1,7 @@
+AGENTS.md
+images_scratch/
+*.glb
+*.gltf
+.cache/
+build/
+*.tmp

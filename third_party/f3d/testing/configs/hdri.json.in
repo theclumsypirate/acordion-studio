@@ -1,0 +1,10 @@
+[
+{
+  "options":
+  {
+    "hdri-ambient": true,
+    "hdri-skybox": true,
+    "hdri-file": "${F3D_SOURCE_DIR}/testing/data/shanghai_bund_1k.hdr"
+  }
+}
+]
