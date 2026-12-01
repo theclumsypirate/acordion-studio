@@ -1,0 +1,29 @@
+# ---- CMake / in-source build output ----
+/CMakeFiles/
+/CMakeCache.txt
+/cmake_install.cmake
+/Makefile
+/.qt/
+/build/
+/bin/
+src/cli_fast/CMakeFiles/
+src/cli_fast/cmake_install.cmake
+src/cli_fast/Makefile
+*_autogen/
+
+# ---- compiled objects and binaries ----
+src/cli_fast/acordion-cli-fast
+src/cli_fast/acordeon-cli-fast
+*.o
+*.o.d
+/acordeon-qt
+/acordeon-capture
+*.bak
+
+# ---- local scratch and render output ----
+.audio_test/
+.sf2probe/
+/images_scratch/preview/
+*.wav
+*.mp4
+*.webm

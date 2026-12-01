@@ -1,8 +1,0 @@
-{
-	"InstallScripts" : 
-	[
-		"/home/dani/test_123/acordeon-qt/cmake_install.cmake",
-		"/home/dani/test_123/acordeon-qt/src/cli_fast/cmake_install.cmake"
-	],
-	"Parallel" : false
-}
