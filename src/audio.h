@@ -1,5 +1,6 @@
 #pragma once
 #include <QString>
+#include <QStringList>
 #include <QVector>
 #include <QHash>
 #include <QSet>
@@ -7,24 +8,50 @@
 
 struct FluidApi;
 
-// Which sample set the engine plays through.  Stradella uses the dedicated
-// 120-bass SoundFont; MsBasic uses the General MIDI Accordion preset (program
-// 21) from the MuseScore "MS Basic" SF3.
-enum class SoundProfile { Stradella, MsBasic };
+// One preset the engine can play: a program from one of the loaded SoundFonts.
+// Font 0 is the dedicated Stradella SoundFont (its bass rows are the Stradella
+// buttons), font 1 is the "MS Basic" SF3 with the general MIDI presets.
+struct SoundPreset {
+    int font = 0;
+    int bank = 0;
+    int program = 0;
+    QString name;
+    QString source;      // file the preset comes from, for the settings page
+};
+
+// Melody and bass each pick their own preset, so the right hand can keep the
+// accordion samples while the left hand borrows e.g. a GM bass.
+struct ChannelPreset {
+    int font = 0;
+    int bank = 0;
+    int program = 0;
+};
 
 class AudioEngine {
 public:
     AudioEngine();
     ~AudioEngine();
-    bool init(const QString &soundFont,
-              SoundProfile profile = SoundProfile::Stradella,
+    // Loads the Stradella SoundFont and, when present, the MS Basic SF3, so the
+    // settings page can pick a preset from either one.
+    bool init(const QString &stradellaSoundFont,
+              const QString &msBasicSoundFont = QString(),
               QString *error = nullptr);
     // Drops the current SoundFont; init() calls it before loading a new one so
     // the settings page can switch between the two accordions at runtime.
     void shutdown();
     bool ready() const { return m_synth != nullptr; }
-    SoundProfile profile() const { return m_profile; }
     QString soundFontName() const { return m_sfName; }
+    // Every preset in the loaded SoundFonts, font by font.
+    const QVector<SoundPreset> &presets() const { return m_presets; }
+    // Points one channel at a preset.  Melody follows the Stradella octave
+    // convention only while it plays font 0; the bass uses the Stradella button
+    // rows only while it plays font 0.
+    bool selectPreset(bool melody, int font, int bank, int program,
+                      QString *error = nullptr);
+    ChannelPreset melodyPreset() const { return m_melody; }
+    ChannelPreset bassPreset() const { return m_bass; }
+    bool bassUsesRows() const { return m_bass.font == 0; }
+    bool melodyUsesStradellaTuning() const { return m_melody.font == 0; }
     bool startLive();
     void stopLive();
     void noteOn(const QString &note, float velocity = 0.9f);
@@ -35,16 +62,22 @@ public:
     void allOff();
     void process(float *out, int frames, int sampleRate);
     bool renderSong(const QVector<Theory::SongEvent> &song, int bpm,
-                    const QString &wavPath, double tailSeconds = 2.0);
+                    const QString &wavPath, double tailSeconds = 2.0,
+                    Theory::BassStyle style = Theory::BassStyle::Stradella);
 
 private:
     void releaseAudio();
+    void enumeratePresets();
     FluidApi *m_api = nullptr;
     void *m_settings = nullptr;
     void *m_synth = nullptr;
     void *m_stream = nullptr;
     int m_sfId = -1;
-    SoundProfile m_profile = SoundProfile::Stradella;
+    QVector<int> m_sfIds;            // loaded fonts: 0 = Stradella, 1 = MS Basic
+    QStringList m_fontNames;         // file name per font, shown with each preset
+    QVector<SoundPreset> m_presets;
+    ChannelPreset m_melody;
+    ChannelPreset m_bass;
     QString m_sfName;
     QHash<QString, int> m_active;
     QHash<QString, int> m_bassActive;

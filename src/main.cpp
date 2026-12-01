@@ -28,14 +28,32 @@ int main(int argc, char *argv[]) {
 
     // Headless export: runs the same encoder path as the Export button, so it
     // can be checked from a terminal without capturing the GUI.
-    QString exportOut, songFile, exportSound;
+    QString exportOut, songFile, exportSound, exportStyle;
     int exportBpm = 120;
+    bool listPresets = false;
     for (int i = 1; i < argc; ++i) {
         const QString a = argv[i];
         if (a == "--export" && i + 1 < argc) exportOut = argv[++i];
         else if (a == "--song" && i + 1 < argc) songFile = argv[++i];
         else if (a == "--bpm" && i + 1 < argc) exportBpm = QString(argv[++i]).toInt();
         else if (a == "--sound" && i + 1 < argc) exportSound = argv[++i];
+        else if (a == "--style" && i + 1 < argc) exportStyle = argv[++i];
+        else if (a == "--list-presets") listPresets = true;
+    }
+    if (listPresets) {
+        QApplication app(argc, argv);
+        AudioEngine engine;
+        QString error;
+        if (!engine.init(QString(ASSET_DIR) + "/stradella_extended.sf2",
+                         QString(ASSET_DIR) + "/MS Basic.sf3", &error)) {
+            qWarning() << error;
+            return 1;
+        }
+        QTextStream out(stdout);
+        for (const SoundPreset &preset : engine.presets())
+            out << preset.source << "  bank " << preset.bank << "  program "
+                << preset.program << "  " << preset.name << "\n";
+        return 0;
     }
     if (!exportOut.isEmpty()) {
         QApplication app(argc, argv);
@@ -48,6 +66,18 @@ int main(int argc, char *argv[]) {
         if (!exportSound.isEmpty() && !w.setSound(exportSound)) {
             qWarning() << "unknown or unavailable sound:" << exportSound;
             return 2;
+        }
+        if (!exportStyle.isEmpty()) {
+            const QStringList names = Theory::bassStyleNames();
+            int style = -1;
+            for (int i = 0; i < names.size(); ++i)
+                if (names.at(i).compare(exportStyle, Qt::CaseInsensitive) == 0) style = i;
+            if (style < 0) {
+                qWarning() << "unknown style:" << exportStyle
+                           << "\nknown styles:" << names.join(", ");
+                return 2;
+            }
+            w.setBassStyle(static_cast<Theory::BassStyle>(style));
         }
         w.setSong(melody, bass, exportBpm);
         return w.exportToFile(exportOut) ? 0 : 1;
@@ -99,7 +129,8 @@ int main(int argc, char *argv[]) {
         }
         AudioEngine audio;
         QString audioErr;
-        if (!audio.init(QString(ASSET_DIR) + "/stradella_extended.sf2", SoundProfile::Stradella, &audioErr))
+        if (!audio.init(QString(ASSET_DIR) + "/stradella_extended.sf2",
+                    QString(ASSET_DIR) + "/MS Basic.sf3", &audioErr))
             qWarning() << "audio:" << audioErr;
         QString text = readText(songFile);
         QStringList lines = text.split('\n');

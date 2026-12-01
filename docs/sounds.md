@@ -1,8 +1,12 @@
 # Sounds
 
 The instrument can play through two sample sets. The choice lives in the
-**Appearance** page, card *Accordion sound*, and is remembered between runs
-(`audio/sound` in `~/.config/Acordion/Studio.conf`).
+**Appearance** page, card *Sound presets*: the melody and the bass each pick
+their own preset from every preset of the loaded SoundFonts. Both choices are
+remembered between runs (`audio/melodyPreset` and `audio/bassPreset` in
+`~/.config/Acordion/Studio.conf`).
+
+`./acordion-qt --list-presets` prints the same list in a terminal.
 
 ## Stradella 120 (default)
 
@@ -16,8 +20,9 @@ License: CC BY-NC 4.0, non-commercial use only (see `LICENSE` and
 
 ## MS Basic (GM 21)
 
-Bank 0, program 21 (*Accordion*) of MuseScore's `MS Basic.sf3`. Only that
-preset is selected; the rest of the General MIDI bank is unused.
+The full General MIDI bank of MuseScore's `MS Basic.sf3`. The default pick is
+bank 0, program 21 (*Accordion*), but every preset of the file is offered in the
+settings page.
 
 The file is **not** published with the repository: it is 51 MB and is
 git-ignored (`*.sf3`). To enable the option, copy it next to the other assets:
@@ -31,16 +36,19 @@ the Stradella set instead of starting silent.
 
 ## What changes with the sound
 
-* **Pitch mapping.** The Stradella SF2 needs the octave/coarse-tune workaround
-  described above; MS Basic is a normal General MIDI preset and plays at
+* **Pitch mapping.** A melody that plays the Stradella SF2 needs the
+  octave/coarse-tune workaround described above; any other preset plays at
   written pitch.
-* **Bass row.** With the SF2 the app presses Stradella rows, so a chord label
-  maps to one button. A GM accordion has no Stradella rows, so the chord notes
-  themselves are played, an octave below the written chord.
+* **Bass row.** While the bass plays `stradella_extended.sf2`, the app presses
+  Stradella rows, so a chord label maps to one button. With any other preset
+  there are no rows, so the chord notes themselves are played, an octave below
+  the written chord.
 
 ## Headless use
 
-`--sound stradella|msbasic` selects the set for a headless export:
+`--list-presets` prints every preset with its SoundFont, bank and program.
+
+`--sound stradella|msbasic` selects a ready-made pair for a headless export:
 
 ```bash
 ./acordion-qt --export out.mp4 --song song.txt --bpm 120 --sound msbasic

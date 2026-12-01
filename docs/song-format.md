@@ -44,14 +44,33 @@ beats the song has, and a missing token on the other side is a rest.
 
 ## Left hand
 
-A chord token says which chord the bar is on; the app plays it the way a
-Stradella player would. Beat one is the bass root, beat three walks to the
-counterbass (a major third up) or to the fifth, and beats two and four answer
-with a short chord. Under a minor chord the counterbass is left out, because it
+A chord token says which chord the bar is on; by default the app plays it the
+way a Stradella player would. Beat one is the bass root, beat three walks to
+the counterbass (a major third up) or to the fifth, and beats two and four
+answer with a short chord. Under a minor chord the counterbass is left out, because it
 would clash with the right hand, and the fifth is used instead.
 
 Single notes (`C2`) are held as one bass note and get no chord, which is handy
 for the last beat of a piece.
+
+The **Bass style** picker on the Perform page rewrites that figure without
+touching the song:
+
+| Style | What the left hand plays |
+| --- | --- |
+| Stradella | Bass, chord, counterbass or fifth, chord. |
+| Oom-pah | Bass, chord, fifth, chord. |
+| Waltz | Three beats per bar: bass, chord, chord. |
+| March | Bass on beat one, a chord on every other beat. |
+| Bass only | One bass note per beat, no chords. |
+| Chords only | A chord on every beat. |
+
+The choice is saved as `song/bassStyle` and applies to playback and to the
+exported video. A headless export can set it directly:
+
+```bash
+./acordion-qt --export out.mp4 --song song.txt --bpm 120 --style "Oom-pah"
+```
 
 ## Tempo
 

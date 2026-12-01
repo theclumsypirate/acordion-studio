@@ -8,7 +8,8 @@ be exported to a video with real SoundFont audio.
 
 ## Documentation
 
-* [Song format](docs/song-format.md) - melody and bass tokens, labels, tempo.
+* [Song format](docs/song-format.md) - melody and bass tokens, labels, tempo,
+  bass styles.
 * [Sounds](docs/sounds.md) - the two accordion sample sets and how to install
   the optional one.
 * [Video export](docs/export.md) - formats, resolution, the single-export lock
@@ -43,10 +44,11 @@ cmake --build build -j
 
 ## Sounds
 
-The Appearance page switches between two accordion sample sets: **Stradella
-120** (`assets/stradella_extended.sf2`, the default) and **MS Basic (GM 21)**,
-bank 0 program 21 of `assets/MS Basic.sf3`. The SF3 is optional, 51 MB and not
-published: copy it into `assets/` to enable the option. See
+The Appearance page has two preset pickers, one for the melody and one for the
+bass, listing every preset of the loaded SoundFonts: **Stradella 120**
+(`assets/stradella_extended.sf2`, the default), **Accordion Melody**, and all
+the General MIDI presets of `assets/MS Basic.sf3`. The SF3 is optional, 51 MB
+and not published: copy it into `assets/` to enable those presets. See
 [docs/sounds.md](docs/sounds.md).
 
 ## License

@@ -66,7 +66,8 @@ int main(int argc, char **argv) {
     renderer.loadMarkers(QString(ASSET_DIR) + "/markers.json");
     AudioEngine audio;
     QString audioErr;
-    if (!audio.init(QString(ASSET_DIR) + "/stradella_extended.sf2", SoundProfile::Stradella, &audioErr))
+    if (!audio.init(QString(ASSET_DIR) + "/stradella_extended.sf2",
+                    QString(ASSET_DIR) + "/MS Basic.sf3", &audioErr))
         fprintf(stderr, "audio: %s\n", qPrintable(audioErr));
 
     QStringList lines = readText(songFile).split('\n');

@@ -167,11 +167,39 @@ inline QString fifthOf(const QString &root) {
     return noteNameOf(midiToNote(m + 7));
 }
 
-// Left hand for one beat of a song.  Beat 0 of a bar gets the root bass, beat 2
-// the counterbass (or the fifth, alternating bar by bar) and beats 1 and 3 a
-// short chord stab on the off-beat, which is what an accordionist's left hand
-// actually sounds like.
-inline QVector<LeftHandHit> leftHandPattern(const QString &token, int beatIndex) {
+// Which left-hand figure the player wants.  The song only names the chord; the
+// style decides how the bass row and the chord rows are used.
+enum class BassStyle { Stradella, OomPah, Waltz, March, BassOnly, ChordsOnly };
+
+inline QStringList bassStyleNames() {
+    return {"Stradella", "Oom-pah", "Waltz", "March", "Bass only", "Chords only"};
+}
+
+inline QString bassStyleHint(BassStyle style) {
+    switch (style) {
+    case BassStyle::OomPah:
+        return "Bass on the beat, chord on the off-beat, fifth on beat three.";
+    case BassStyle::Waltz:
+        return "Three beats per bar: bass, chord, chord.";
+    case BassStyle::March:
+        return "Bass on beat one, a chord on every other beat.";
+    case BassStyle::BassOnly:
+        return "One bass note per beat, no chords.";
+    case BassStyle::ChordsOnly:
+        return "A chord on every beat.";
+    case BassStyle::Stradella:
+    default:
+        return "Bass, chord, counterbass or fifth, chord.";
+    }
+}
+
+// Left hand for one beat of a song.  The Stradella style puts the root bass on
+// beat one, the counterbass (or the fifth, alternating bar by bar) on beat three
+// and a short chord on beats two and four.  The other styles keep the same
+// idea but with a different figure, so a song written as one chord per beat can
+// sound like a waltz, a march, or bass only.
+inline QVector<LeftHandHit> leftHandPattern(const QString &token, int beatIndex,
+                                            BassStyle style = BassStyle::Stradella) {
     QVector<LeftHandHit> hits;
     QString root, quality;
     bool single = false;
@@ -179,28 +207,54 @@ inline QVector<LeftHandHit> leftHandPattern(const QString &token, int beatIndex)
     if (noteToMidi(root) < 0) return hits;
     const int pos = ((beatIndex % 4) + 4) % 4;
     const int bar = (beatIndex >= 0 ? beatIndex : 0) / 4;
+    const QString chordKind = quality.isEmpty() ? QString("maj") : quality;
+    const float wobble = ((beatIndex * 37 + 11) % 17 - 8) * 0.006f;
 
-    QString kind = "bass";
-    QString bassRoot = root;
     if (quality.isEmpty() && single) {
         // A "G2" token is one sustained bass note, nothing else.
-        hits.append({kind, bassRoot, 0.0, 0.55, 0.95f});
+        hits.append({"bass", root, 0.0, 0.55, 0.95f});
         return hits;
     }
+    switch (style) {
+    case BassStyle::BassOnly:
+        hits.append({"bass", pos == 2 ? fifthOf(root) : root, 0.0, 0.45, 0.92f + wobble});
+        return hits;
+    case BassStyle::ChordsOnly:
+        hits.append({chordKind, root, 0.0, 0.38, 0.85f + wobble});
+        return hits;
+    case BassStyle::Waltz: {
+        const int w = ((beatIndex % 3) + 3) % 3;
+        if (w == 0) hits.append({"bass", root, 0.0, 0.5, 1.0f + wobble});
+        else hits.append({chordKind, root, 0.02, 0.36, 0.8f + wobble});
+        return hits;
+    }
+    case BassStyle::March:
+        if (pos == 0) hits.append({"bass", root, 0.0, 0.45, 1.0f + wobble});
+        else hits.append({chordKind, root, 0.02, 0.3, 0.8f + wobble});
+        return hits;
+    case BassStyle::OomPah:
+        if (pos == 0) hits.append({"bass", root, 0.0, 0.5, 1.0f + wobble});
+        else if (pos == 2) hits.append({"bass", fifthOf(root), 0.0, 0.5, 0.9f + wobble});
+        else hits.append({chordKind, root, 0.02, 0.4, 0.82f + wobble});
+        return hits;
+    case BassStyle::Stradella:
+    default:
+        break;
+    }
     if (pos == 1 || pos == 3) {
-        // Beats 2 and 4 answer the bass with a chord, the classic oom-pah.
-        const float wobble = ((beatIndex * 41 + 5) % 13 - 6) * 0.01f;
-        hits.append({quality.isEmpty() ? QString("maj") : quality, root, 0.02, 0.4, 0.82f + wobble});
+        // Beats two and four answer the bass with a chord, the classic oom-pah.
+        hits.append({chordKind, root, 0.02, 0.4, 0.82f + wobble});
+        return hits;
+    }
+    if (pos == 0) {
+        hits.append({"bass", root, 0.0, 0.5, 1.0f + wobble});
         return hits;
     }
     // The counterbass row is a major third above the root, so it only belongs
     // under a major or dominant chord.  Under a minor chord the player walks to
     // the fifth instead, otherwise the left hand fights the right one.
-    const float wobble = ((beatIndex * 37 + 11) % 17 - 8) * 0.006f;
-    if (pos == 0) {
-        hits.append({"bass", root, 0.0, 0.5, 1.0f + wobble});
-        return hits;
-    }
+    QString kind = "bass";
+    QString bassRoot = root;
     const bool majorish = quality.isEmpty() || quality == "maj" || quality == "7" || quality == "maj7";
     if (majorish && bar % 2 == 0) kind = "cb";
     else bassRoot = fifthOf(root);
@@ -348,6 +402,18 @@ inline QStringList bassLabelsForNotes(const QStringList &notes) {
         if (QSet<QString>(ns.begin(), ns.end()) == want) out << l;
     }
     return out;
+}
+
+// Button index used by the on-screen keyboard and the model: six rows of twenty,
+// laid out exactly like stradellaKinds() and stradellaRoots().  The label lookup
+// is ambiguous because the first twelve columns repeat, so highlight the button
+// from the row and column instead.
+inline int stradellaId(const QString &kind, const QString &root) {
+    const int row = stradellaKinds().indexOf(kind);
+    const QString name = noteNameOf(root);
+    const int col = stradellaRoots().indexOf(name);
+    if (row < 0 || col < 0) return -1;
+    return row * stradellaRoots().size() + col;
 }
 
 } // namespace Theory

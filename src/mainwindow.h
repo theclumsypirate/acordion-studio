@@ -12,6 +12,7 @@
 #include "fluent/fluent.h"
 
 class QStackedWidget;
+class QComboBox;
 
 class MainWindow : public QMainWindow {
     Q_OBJECT
@@ -23,9 +24,10 @@ public:
     // --export mode, so the checked path is the one the Export button runs.
     bool exportToFile(const QString &out);
     void setSong(const QString &melody, const QString &bass, int bpm);
-    // Switches between the two accordion sounds ("stradella" / "msbasic") and
+    // Applies a ready-made pair of presets ("stradella" / "msbasic") and
     // remembers the choice.  Returns false when the samples cannot be loaded.
     bool setSound(const QString &key);
+    void setBassStyle(Theory::BassStyle style);
     QString soundKey() const { return m_soundKey; }
 
 protected:
@@ -51,8 +53,11 @@ private:
     QWidget *buildBassPage();
     QWidget *buildSettingsPage();
     void setStatus(const QString &text, const QColor &dot = QColor());
-    bool loadSound(const QString &key, QString *error);
-    void updateSoundButtons();
+    bool startAudio(QString *error);
+    bool applyPreset(bool melody, const SoundPreset &preset, QString *error = nullptr);
+    void choosePreset(bool melody);
+    void updateSoundPresets();
+    int presetIndex(const ChannelPreset &channel) const;
     void updateSessionInfo();
     int songBpm() const;
     void highlightBass(const QSet<int> &ids);
@@ -77,8 +82,11 @@ private:
     QLabel *m_pageSub = nullptr;
     QLabel *m_aboutInfo = nullptr;
     QLabel *m_soundInfo = nullptr;
-    Fluent::PushButton *m_soundStradella = nullptr;
-    Fluent::PushButton *m_soundMsBasic = nullptr;
+    Fluent::PushButton *m_melodyPresetButton = nullptr;
+    Fluent::PushButton *m_bassPresetButton = nullptr;
+    QComboBox *m_styleBox = nullptr;
+    Theory::BassStyle m_bassStyle = Theory::BassStyle::Stradella;
+    QVector<SoundPreset> m_presets;
     QString m_soundKey = "stradella";
     QList<Fluent::ColorChip *> m_chips;
     QList<Fluent::ColorChip *> m_keyChips;   // piano highlight presets

@@ -29,6 +29,12 @@ struct FluidApi {
     int (*write_float)(void *, int, void *, int, int, void *, int, int) = nullptr;
     int (*set_gain)(void *, float) = nullptr;
     int (*set_gen)(void *, int, int, float) = nullptr;
+    void *(*get_sfont_by_id)(void *, int) = nullptr;
+    void (*sf_iteration_start)(void *) = nullptr;
+    void *(*sf_iteration_next)(void *) = nullptr;
+    const char *(*preset_name)(void *) = nullptr;
+    int (*preset_banknum)(void *) = nullptr;
+    int (*preset_num)(void *) = nullptr;
 };
 
 static AudioEngine *g_engine = nullptr;
@@ -101,6 +107,8 @@ void AudioEngine::releaseAudio() {
     if (m_settings && m_api && m_api->delete_fluid_settings) m_api->delete_fluid_settings(m_settings);
     m_settings = nullptr;
     m_sfId = -1;
+    m_sfIds.clear();
+    m_presets.clear();
     m_sfName.clear();
     m_active.clear();
     m_bassActive.clear();
@@ -111,12 +119,11 @@ void AudioEngine::shutdown() {
     if (m_api && m_api->lib) dlclose(m_api->lib);
     delete m_api;
     m_api = nullptr;
-    m_profile = SoundProfile::Stradella;
 }
 
-bool AudioEngine::init(const QString &soundFont, SoundProfile profile, QString *error) {
+bool AudioEngine::init(const QString &stradellaSoundFont, const QString &msBasicSoundFont,
+                       QString *error) {
     releaseAudio();
-    m_profile = profile;
     if (!m_api) {
         m_api = new FluidApi();
         const char *candidates[] = {"libfluidsynth.so.3", "libfluidsynth.so.2",
@@ -145,6 +152,12 @@ bool AudioEngine::init(const QString &soundFont, SoundProfile profile, QString *
             sym("fluid_synth_write_float");
     m_api->set_gain = (int (*)(void *, float))sym("fluid_synth_set_gain");
     m_api->set_gen = (int (*)(void *, int, int, float))sym("fluid_synth_set_gen");
+    m_api->get_sfont_by_id = (void *(*)(void *, int))sym("fluid_synth_get_sfont_by_id");
+    m_api->sf_iteration_start = (void (*)(void *))sym("fluid_sfont_iteration_start");
+    m_api->sf_iteration_next = (void *(*)(void *))sym("fluid_sfont_iteration_next");
+    m_api->preset_name = (const char *(*)(void *))sym("fluid_preset_get_name");
+    m_api->preset_banknum = (int (*)(void *))sym("fluid_preset_get_banknum");
+    m_api->preset_num = (int (*)(void *))sym("fluid_preset_get_num");
     if (!m_api->new_fluid_settings || !m_api->new_fluid_synth || !m_api->sfload ||
         !m_api->noteon || !m_api->noteoff || !m_api->write_float) {
         if (error) *error = "libfluidsynth is missing required symbols";
@@ -167,36 +180,92 @@ bool AudioEngine::init(const QString &soundFont, SoundProfile profile, QString *
         return false;
     }
     if (m_api->set_gain) m_api->set_gain(m_synth, 0.9f);
-    QFileInfo info(soundFont);
+    QFileInfo info(stradellaSoundFont);
     if (!info.exists()) {
-        if (error) *error = QString("SoundFont not found: %1").arg(soundFont);
+        if (error) *error = QString("SoundFont not found: %1").arg(stradellaSoundFont);
         return false;
     }
-    m_sfId = m_api->sfload(m_synth, soundFont.toUtf8().constData(), 1);
+    m_sfId = m_api->sfload(m_synth, stradellaSoundFont.toUtf8().constData(), 1);
     if (m_sfId < 0) {
-        if (error) *error = QString("FluidSynth could not load %1").arg(soundFont);
+        if (error) *error = QString("FluidSynth could not load %1").arg(stradellaSoundFont);
         return false;
     }
-    // channel 0: "Accordion Melody" (bank 0 / program 1) -> treble keyboard
-    // channel 1: "Stradella 120"    (bank 0 / program 0) -> bass and chord buttons
-    if (m_api->program_select) {
-        if (m_profile == SoundProfile::MsBasic) {
-            // Only the General MIDI Accordion preset is used from this SF3:
-            // both channels are set to bank 0 / program 21.
-            m_api->program_select(m_synth, 0, (unsigned int)m_sfId, 0, 21);
-            m_api->program_select(m_synth, 1, (unsigned int)m_sfId, 0, 21);
-        } else {
-            m_api->program_select(m_synth, 0, (unsigned int)m_sfId, 0, 1);
-            m_api->program_select(m_synth, 1, (unsigned int)m_sfId, 0, 0);
+    m_sfIds.append(m_sfId);
+    m_fontNames.append(info.fileName());
+    m_sfName = info.fileName();
+    // The General MIDI fonts are optional: a fresh clone without the SF3 still
+    // gets the full Stradella instrument.
+    const QFileInfo msInfo(msBasicSoundFont);
+    if (!msBasicSoundFont.isEmpty() && msInfo.exists()) {
+        const int id = m_api->sfload(m_synth, msBasicSoundFont.toUtf8().constData(), 1);
+        if (id >= 0) {
+            m_sfIds.append(id);
+            m_fontNames.append(msInfo.fileName());
         }
     }
-    // The Stradella melody samples sit one octave below the drawn F3..A6
-    // keyboard, so the treble channel is transposed up 12 semitones.  Generator
-    // 51 is the MIDI coarse tune; the bass channel keeps its natural pitch.
-    // MS Basic is a normal General MIDI preset and plays at written pitch.
-    if (m_profile == SoundProfile::Stradella && m_api->set_gen)
-        m_api->set_gen(m_synth, 0, 51, 12.0f);
-    m_sfName = info.fileName();
+    enumeratePresets();
+    // Defaults: treble keyboard = "Accordion Melody", left hand = "Stradella 120".
+    if (!selectPreset(true, 0, 0, 1, error)) return false;
+    if (!selectPreset(false, 0, 0, 0, error)) return false;
+    return true;
+}
+
+// Walks the presets of every loaded SoundFont so the settings page can list
+// all of them without hard-coding program numbers.
+void AudioEngine::enumeratePresets() {
+    m_presets.clear();
+    if (!m_synth || !m_api || !m_api->get_sfont_by_id || !m_api->sf_iteration_start) return;
+    for (int f = 0; f < m_sfIds.size(); ++f) {
+        // Look the font up by the id sfload() returned: the ids are not the
+        // order the files were loaded in.
+        void *sf = m_api->get_sfont_by_id(m_synth, m_sfIds[f]);
+        if (!sf) continue;
+        m_api->sf_iteration_start(sf);
+        while (void *preset = m_api->sf_iteration_next(sf)) {
+            SoundPreset sp;
+            sp.font = f;
+            sp.bank = m_api->preset_banknum ? m_api->preset_banknum(preset) : 0;
+            sp.program = m_api->preset_num ? m_api->preset_num(preset) : 0;
+            sp.name = m_api->preset_name
+                    ? QString::fromUtf8(m_api->preset_name(preset)).trimmed() : QString();
+            sp.source = m_fontNames.value(f);
+            m_presets.append(sp);
+        }
+    }
+    std::sort(m_presets.begin(), m_presets.end(),
+              [](const SoundPreset &a, const SoundPreset &b) {
+                  if (a.font != b.font) return a.font < b.font;
+                  if (a.bank != b.bank) return a.bank < b.bank;
+                  return a.program < b.program;
+              });
+}
+
+bool AudioEngine::selectPreset(bool melody, int font, int bank, int program,
+                               QString *error) {
+    if (!m_synth || !m_api || !m_api->program_select) {
+        if (error) *error = "the synth is not ready";
+        return false;
+    }
+    if (font < 0 || font >= m_sfIds.size()) {
+        if (error) *error = "that SoundFont is not loaded";
+        return false;
+    }
+    const int channel = melody ? 0 : 1;
+    if (m_api->program_select(m_synth, channel, (unsigned int)m_sfIds[font],
+                              (unsigned int)bank, (unsigned int)program) != 0) {
+        if (error) *error = QString("preset bank %1 program %2 is missing").arg(bank).arg(program);
+        return false;
+    }
+    if (melody) {
+        m_melody = {font, bank, program};
+        // The Stradella melody samples sit one octave below the drawn F3..A6
+        // keyboard, so that channel is tuned up 12 semitones.  General MIDI
+        // presets play at written pitch.
+        if (m_api->set_gen) m_api->set_gen(m_synth, 0, 51, font == 0 ? 12.0f : 0.0f);
+        m_sfName = m_fontNames.value(font);
+    } else {
+        m_bass = {font, bank, program};
+    }
     return true;
 }
 
@@ -226,8 +295,9 @@ void AudioEngine::noteOn(const QString &note, float velocity) {
     if (!m_synth || !m_api) return;
     int midi = Theory::noteToMidi(note);
     if (midi < 0) return;
-    // MS Basic is a GM preset: the drawn keyboard pitch is the sounding pitch.
-    if (m_profile == SoundProfile::Stradella) midi = melodyKeyFor(midi);
+    // The Stradella melody samples are an octave down; other presets play at
+    // the drawn keyboard pitch.
+    if (melodyUsesStradellaTuning()) midi = melodyKeyFor(midi);
     int vel = (int)std::clamp(velocity * 127.f, 1.f, 127.f);
     m_api->noteon(m_synth, 0, midi, vel);
     m_active.insert(note, midi);
@@ -243,8 +313,8 @@ void AudioEngine::noteOff(const QString &note) {
 
 void AudioEngine::bassNoteOn(const QString &kind, const QString &root, float velocity) {
     if (!m_synth || !m_api) return;
-    if (m_profile == SoundProfile::MsBasic) {
-        // A GM accordion has no Stradella rows: sound the chord itself.
+    if (!bassUsesRows()) {
+        // A general MIDI preset has no Stradella rows: sound the chord itself.
         QStringList notes;
         const int pc = Theory::noteToMidi(root);
         if (pc < 0) return;
@@ -263,7 +333,7 @@ void AudioEngine::bassNoteOn(const QString &kind, const QString &root, float vel
 
 void AudioEngine::bassNoteOff(const QString &kind, const QString &root) {
     if (!m_synth || !m_api) return;
-    if (m_profile == SoundProfile::MsBasic) {
+    if (!bassUsesRows()) {
         for (auto it = m_bassActive.begin(); it != m_bassActive.end();) {
             if (it.key().startsWith("ms:")) {
                 m_api->noteoff(m_synth, 1, it.value());
@@ -283,7 +353,7 @@ void AudioEngine::bassNoteOff(const QString &kind, const QString &root) {
 
 void AudioEngine::bassChordOn(const QStringList &notes, float velocity) {
     if (notes.isEmpty()) return;
-    if (m_profile == SoundProfile::MsBasic) {
+    if (!bassUsesRows()) {
         if (!m_synth || !m_api) return;
         const int vel = (int)std::clamp(velocity * 127.f, 1.f, 127.f);
         for (const QString &n : notes) {
@@ -323,7 +393,8 @@ void AudioEngine::process(float *out, int frames, int sampleRate) {
 }
 
 bool AudioEngine::renderSong(const QVector<Theory::SongEvent> &song, int bpm,
-                             const QString &wavPath, double tailSeconds) {
+                             const QString &wavPath, double tailSeconds,
+                             Theory::BassStyle style) {
     if (!m_synth || !m_api) return false;
     // The live stream pulls audio on its own thread; stop it while rendering so
     // the exported file cannot capture live notes and one thread touches the
@@ -345,14 +416,15 @@ bool AudioEngine::renderSong(const QVector<Theory::SongEvent> &song, int bpm,
         for (const QString &n : e.melody) {
             int midi = Theory::noteToMidi(n);
             if (midi < 0) continue;
-            if (m_profile == SoundProfile::Stradella) midi = melodyKeyFor(midi);
+            if (melodyUsesStradellaTuning()) midi = melodyKeyFor(midi);
             const int vel = std::clamp(105 + ((int)e.beat * 29 + 7) % 9 - 4, 1, 127);
             events.append({on, 0, midi, vel, true});
             events.append({off, 0, midi, 0, false});
         }
         // Left hand from the written token, so the exported audio follows the
         // same bass / counterbass / chord pattern as live playback.
-        const QVector<Theory::LeftHandHit> hits = Theory::leftHandPattern(e.bassToken, (int)e.beat);
+        const QVector<Theory::LeftHandHit> hits =
+                Theory::leftHandPattern(e.bassToken, (int)e.beat, style);
         if (hits.isEmpty() && !e.bass.isEmpty()) {
             QString kind = e.bass.size() == 1 ? QString("bass") : classifyBassNotes(e.bass);
             int root = Theory::noteToMidi(e.bass.first());
@@ -368,8 +440,8 @@ bool AudioEngine::renderSong(const QVector<Theory::SongEvent> &song, int bpm,
             const long long hOn = (long long)((e.beat + h.offset) * beat * rate);
             const long long hOff = hOn + (long long)(h.length * beat * rate);
             const int vel = (int)std::clamp(h.velocity * 127.f, 1.f, 127.f);
-            if (m_profile == SoundProfile::MsBasic) {
-                // The GM accordion has no Stradella rows: sound the notes.
+            if (!bassUsesRows()) {
+                // A general MIDI preset has no Stradella rows: sound the notes.
                 QVector<int> notes;
                 const int pc = Theory::noteToMidi(h.root);
                 if (pc < 0) continue;
