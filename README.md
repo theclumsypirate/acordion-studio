@@ -25,8 +25,7 @@ Bass: Cmaj Gmaj Cmaj Gmaj Cmaj Gmaj Cmaj Gmaj Cmaj Gmaj Cmaj Gmaj Cmaj Gmaj Cmaj
 ```
 
 `Melody:` and `Bass:` are optional labels; the **TEMPO** field sets the speed
-(default 120 BPM). The full reference is in
-[docs/song-format.md](docs/song-format.md).
+
 
 ## Run the GUI
 
