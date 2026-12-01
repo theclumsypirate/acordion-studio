@@ -148,9 +148,13 @@ inline QVector<SongEvent> parseSong(const QString &melodyLine, const QString &ba
 // 120-bass Stradella layout: 6 rows x 20 buttons, in the order they sit on a
 // real instrument from the outermost row towards the bellows: diminished,
 // 7th, minor, major, fundamental bass (single notes) and counterbass.
+// The 20 columns run down the instrument along the circle of fifths: the
+// topmost button is D flat, C sits five columns further down (the sixth
+// column, where the marked C bass button feels under the finger) and the
+// sequence keeps climbing in fifths until the bottom column, D.
 inline QStringList stradellaRoots() {
-    static const QStringList roots = {"C","G","D","A","E","B","F#","C#","G#","D#",
-                                      "A#","F","C","G","D","A","E","B","F#","C#"};
+    static const QStringList roots = {"C#","G#","D#","A#","F","C","G","D","A","E",
+                                      "B","F#","C#","G#","D#","A#","F","C","G","D"};
     return roots;
 }
 
