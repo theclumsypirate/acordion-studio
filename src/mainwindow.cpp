@@ -662,20 +662,46 @@ void MainWindow::play() {
     setStatus("Playing…");
 }
 
+// Plays one left-hand hit and lights the matching button.  Timers rather than a
+// longer chord keep the bass and the chord stabs separate, the way a Stradella
+// player alternates them.
+void MainWindow::fireLeftHand(const Theory::LeftHandHit &hit, int gate, int holdMs) {
+    if (gate != m_gate) return;   // a newer run (or Stop) owns the keyboard now
+    m_audio.bassNoteOn(hit.kind, hit.root, hit.velocity);
+    setActiveBassIds(bassIdsForLabels({Theory::bassLabel(hit.kind, hit.root)}));
+    QTimer::singleShot(holdMs, this, [this, hit, gate]() {
+        if (gate != m_gate) return;
+        m_audio.bassNoteOff(hit.kind, hit.root);
+        setActiveBassIds({});
+    });
+}
+
 void MainWindow::tick() {
     if (m_step >= m_song.size()) { stop(); return; }
     const Theory::SongEvent &e = m_song[m_step];
-    QSet<QString> active;
-    for (const QString &n : e.melody) { m_audio.noteOn(n); active.insert(n); }
-    if (!e.bass.isEmpty()) m_audio.bassChordOn(e.bass, 0.8f);
-    m_renderer->setActiveNotes(active);
-    // Light exactly one button per bass note in the song event.
-    QSet<QString> bassLabels;
-    for (const QString &l : Theory::bassLabelsForNotes(e.bass)) bassLabels.insert(l);
-    setActiveBassIds(bassIdsForLabels(bassLabels));
     const int gate = m_gate;
-    QTimer::singleShot((int)(60000 / songBpm() * 0.85), this, [this, gate]() {
-        if (gate != m_gate) return;   // a newer run (or Stop) owns the keyboard now
+    const double beatMs = 60000.0 / songBpm();
+    QSet<QString> active;
+    const float melodyVel = 0.82f + ((m_step * 29 + 7) % 9 - 4) * 0.008f;
+    for (const QString &n : e.melody) { m_audio.noteOn(n, melodyVel); active.insert(n); }
+    m_renderer->setActiveNotes(active);
+    // Left hand: bass on the beat, a short chord on the off-beat.
+    const QVector<Theory::LeftHandHit> hits = Theory::leftHandPattern(e.bassToken, m_step);
+    for (const Theory::LeftHandHit &h : hits) {
+        const int delay = (int)(h.offset * beatMs);
+        const int hold = std::max(40, (int)(h.length * beatMs));
+        if (delay <= 0) fireLeftHand(h, gate, hold);
+        else QTimer::singleShot(delay, this, [this, h, gate, hold]() { fireLeftHand(h, gate, hold); });
+    }
+    if (hits.isEmpty() && !e.bass.isEmpty()) {
+        // Songs typed without a readable chord token keep the old block chord.
+        m_audio.bassChordOn(e.bass, 0.8f);
+        QSet<QString> bassLabels;
+        for (const QString &l : Theory::bassLabelsForNotes(e.bass)) bassLabels.insert(l);
+        setActiveBassIds(bassIdsForLabels(bassLabels));
+    }
+    QTimer::singleShot((int)(beatMs * 0.85), this, [this, gate]() {
+        if (gate != m_gate) return;
         m_audio.allOff();
         this->m_renderer->setActiveNotes({});
         this->setActiveBassIds({});

@@ -107,7 +107,106 @@ inline bool isBassToken(const QString &t) {
     return re.match(t.trimmed()).hasMatch();
 }
 
-struct SongEvent { double beat; QStringList melody; QStringList bass; };
+struct SongEvent {
+    double beat;
+    QStringList melody;
+    QStringList bass;
+    QString bassToken;   // the chord or bass note as written, e.g. "Cmaj" or "G2"
+};
+
+// One action of the left hand.  A Stradella player does not hold a chord for a
+// whole beat: the bass note lands on the beat and a short chord answers on the
+// off-beat, with the bass walking between the root, the counterbass (a third
+// above) and the fifth.
+struct LeftHandHit {
+    QString kind;      // "bass", "cb" or a chord quality (maj/min/7/dim...)
+    QString root;      // note name without octave
+    double offset;     // beats from the start of the beat
+    double length;     // beats the note is held
+    float velocity;
+};
+
+// Splits a bass token the same way parseSong() does: root, quality, and
+// whether the token is a single bass note ("C2").
+inline bool splitBassToken(const QString &token, QString *root, QString *quality, bool *single) {
+    QString tok = token.trimmed();
+    *quality = QString();
+    *single = false;
+    if (tok.isEmpty() || tok == "-") return false;
+    static const char *suffixes[] = {"min7", "maj7", "dim7", "dim", "min", "maj", nullptr};
+    for (int i = 0; suffixes[i]; ++i) {
+        const QString s = QString::fromLatin1(suffixes[i]);
+        if (tok.endsWith(s, Qt::CaseInsensitive)) {
+            tok.chop(s.size());
+            *quality = s;
+            *root = tok;
+            return !tok.isEmpty();
+        }
+    }
+    if (tok.endsWith('m', Qt::CaseInsensitive)) { tok.chop(1); *quality = "min"; *root = tok; return !tok.isEmpty(); }
+    if (tok.endsWith('7')) { tok.chop(1); *quality = "7"; *root = tok; return !tok.isEmpty(); }
+    if (tok.size() >= 2 && tok.at(tok.size() - 1).isDigit()) {
+        tok.chop(1);
+        *single = true;
+    }
+    *root = tok;
+    return !tok.isEmpty();
+}
+
+inline QString noteNameOf(const QString &note) {
+    int m = noteToMidi(note);
+    if (m < 0) return note;
+    QString n = midiToNote(m);
+    while (!n.isEmpty() && n.back().isDigit()) n.chop(1);
+    return n;
+}
+
+inline QString fifthOf(const QString &root) {
+    int m = noteToMidi(root);
+    if (m < 0) return root;
+    return noteNameOf(midiToNote(m + 7));
+}
+
+// Left hand for one beat of a song.  Beat 0 of a bar gets the root bass, beat 2
+// the counterbass (or the fifth, alternating bar by bar) and beats 1 and 3 a
+// short chord stab on the off-beat, which is what an accordionist's left hand
+// actually sounds like.
+inline QVector<LeftHandHit> leftHandPattern(const QString &token, int beatIndex) {
+    QVector<LeftHandHit> hits;
+    QString root, quality;
+    bool single = false;
+    if (!splitBassToken(token, &root, &quality, &single)) return hits;
+    if (noteToMidi(root) < 0) return hits;
+    const int pos = ((beatIndex % 4) + 4) % 4;
+    const int bar = (beatIndex >= 0 ? beatIndex : 0) / 4;
+
+    QString kind = "bass";
+    QString bassRoot = root;
+    if (quality.isEmpty() && single) {
+        // A "G2" token is one sustained bass note, nothing else.
+        hits.append({kind, bassRoot, 0.0, 0.55, 0.95f});
+        return hits;
+    }
+    if (pos == 1 || pos == 3) {
+        // Beats 2 and 4 answer the bass with a chord, the classic oom-pah.
+        const float wobble = ((beatIndex * 41 + 5) % 13 - 6) * 0.01f;
+        hits.append({quality.isEmpty() ? QString("maj") : quality, root, 0.02, 0.4, 0.82f + wobble});
+        return hits;
+    }
+    // The counterbass row is a major third above the root, so it only belongs
+    // under a major or dominant chord.  Under a minor chord the player walks to
+    // the fifth instead, otherwise the left hand fights the right one.
+    const float wobble = ((beatIndex * 37 + 11) % 17 - 8) * 0.006f;
+    if (pos == 0) {
+        hits.append({"bass", root, 0.0, 0.5, 1.0f + wobble});
+        return hits;
+    }
+    const bool majorish = quality.isEmpty() || quality == "maj" || quality == "7" || quality == "maj7";
+    if (majorish && bar % 2 == 0) kind = "cb";
+    else bassRoot = fifthOf(root);
+    hits.append({kind, bassRoot, 0.0, 0.5, 0.9f + wobble});
+    return hits;
+}
 
 inline QVector<SongEvent> parseSong(const QString &melodyLine, const QString &bassLine, double bpm = 120) {
     Q_UNUSED(bpm)
@@ -150,6 +249,7 @@ inline QVector<SongEvent> parseSong(const QString &melodyLine, const QString &ba
         if (i < b.size()) {
             QString tok = clean(b[i]);
             if (tok != "-" && isBassToken(tok)) {
+                e.bassToken = tok;
                 // C = major chord, Am = minor, G7 = dominant, Cdim = diminished,
                 // Am7 = minor seventh, C2 = single bass note
                 // Suffixes are checked before the octave form, otherwise "G7"

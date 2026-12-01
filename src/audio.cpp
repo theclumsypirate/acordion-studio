@@ -345,11 +345,15 @@ bool AudioEngine::renderSong(const QVector<Theory::SongEvent> &song, int bpm,
         for (const QString &n : e.melody) {
             int midi = Theory::noteToMidi(n);
             if (midi < 0) continue;
-            midi = melodyKeyFor(midi);
-            events.append({on, 0, midi, 105, true});
+            if (m_profile == SoundProfile::Stradella) midi = melodyKeyFor(midi);
+            const int vel = std::clamp(105 + ((int)e.beat * 29 + 7) % 9 - 4, 1, 127);
+            events.append({on, 0, midi, vel, true});
             events.append({off, 0, midi, 0, false});
         }
-        if (!e.bass.isEmpty()) {
+        // Left hand from the written token, so the exported audio follows the
+        // same bass / counterbass / chord pattern as live playback.
+        const QVector<Theory::LeftHandHit> hits = Theory::leftHandPattern(e.bassToken, (int)e.beat);
+        if (hits.isEmpty() && !e.bass.isEmpty()) {
             QString kind = e.bass.size() == 1 ? QString("bass") : classifyBassNotes(e.bass);
             int root = Theory::noteToMidi(e.bass.first());
             if (root >= 0) {
@@ -359,6 +363,31 @@ bool AudioEngine::renderSong(const QVector<Theory::SongEvent> &song, int bpm,
                     events.append({off, 1, key, 0, false});
                 }
             }
+        }
+        for (const Theory::LeftHandHit &h : hits) {
+            const long long hOn = (long long)((e.beat + h.offset) * beat * rate);
+            const long long hOff = hOn + (long long)(h.length * beat * rate);
+            const int vel = (int)std::clamp(h.velocity * 127.f, 1.f, 127.f);
+            if (m_profile == SoundProfile::MsBasic) {
+                // The GM accordion has no Stradella rows: sound the notes.
+                QVector<int> notes;
+                const int pc = Theory::noteToMidi(h.root);
+                if (pc < 0) continue;
+                if (h.kind == "bass") notes = {pc - 24};
+                else if (h.kind == "cb") notes = {pc + 4 - 24};
+                else for (const QString &n : Theory::chordNotes(h.root, h.kind))
+                    notes.append(Theory::noteToMidi(n) - 12);
+                for (int midi : notes) {
+                    midi = std::clamp(midi, 36, 60);
+                    events.append({hOn, 1, midi, vel, true});
+                    events.append({hOff, 1, midi, 0, false});
+                }
+                continue;
+            }
+            const int key = bassKeyFor(h.kind, h.root);
+            if (key < 0) continue;
+            events.append({hOn, 1, key, vel, true});
+            events.append({hOff, 1, key, 0, false});
         }
     }
     std::sort(events.begin(), events.end(), [](const SchedEvent &a, const SchedEvent &b) {

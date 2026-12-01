@@ -58,6 +58,7 @@ private:
     void highlightBass(const QSet<int> &ids);
     void setActiveBassIds(const QSet<int> &ids);
     QSet<int> bassIdsForLabels(const QSet<QString> &labels) const;
+    void fireLeftHand(const Theory::LeftHandHit &hit, int gate, int holdMs);
 
     Renderer *m_renderer = nullptr;
     AudioEngine m_audio;
