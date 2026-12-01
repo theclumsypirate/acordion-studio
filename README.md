@@ -53,8 +53,12 @@ and not published: copy it into `assets/` to enable those presets. See
 
 ## License
 
-The code is MIT licensed, (c) theclumsypirate. The 3D model is CC BY 3.0 and
-must keep the credit to the author of <https://blendswap.com/blend/17099>; the
-SoundFonts are CC BY-NC 4.0 (non-commercial only). Details in `LICENSE` and
-`third_party/accordion-model/LICENSE.md`.
+The code and documentation are licensed under Creative Commons
+Attribution-NonCommercial 4.0 International (CC BY-NC 4.0), (c) theclumsypirate
+- non-commercial use only. The full legal text is in `LICENSE`.
+
+The 3D model is CC BY 3.0 and must keep the credit to the author of
+<https://blendswap.com/blend/17099>; the SoundFonts are also CC BY-NC 4.0.
+Details in `third_party/accordion-model/LICENSE.md` and
+`assets/LICENSE.sf2`.
 
