@@ -233,7 +233,7 @@ QWidget *MainWindow::buildPerformPage() {
     s->setSpacing(8);
     QLabel *songTitle = new QLabel("Song", song);
     songTitle->setObjectName("h2");
-    QLabel *songHint = new QLabel("One token per beat \u00b7 a label such as Melodie: or Bas: is optional", song);
+    QLabel *songHint = new QLabel("One token per beat \u00b7 a Melody: or Bass: label is optional", song);
     songHint->setObjectName("sub");
     songHint->setWordWrap(true);
     s->addWidget(songTitle);
@@ -243,7 +243,7 @@ QWidget *MainWindow::buildPerformPage() {
     melLabel->setObjectName("field");
     s->addWidget(melLabel);
     m_melody = new QPlainTextEdit(song);
-    m_melody->setPlainText("Melodie: E3 E3 F3 G3 G3 F3 E3 D3 C3 C3 D3 E3 E3 D3 D3 "
+    m_melody->setPlainText("Melody: E3 E3 F3 G3 G3 F3 E3 D3 C3 C3 D3 E3 E3 D3 D3 "
                            "E3 E3 F3 G3 G3 F3 E3 D3 C3 C3 D3 E3 D3 C3 C3");
     m_melody->setFixedHeight(88);
     m_melody->setPlaceholderText("do re mi fa sol la si  \u00b7  E3 F3 G3");
@@ -253,7 +253,7 @@ QWidget *MainWindow::buildPerformPage() {
     bassLabel->setObjectName("field");
     s->addWidget(bassLabel);
     m_bassLine = new QPlainTextEdit(song);
-    m_bassLine->setPlainText("Bas: Cmaj Gmaj Cmaj Gmaj Cmaj Gmaj Cmaj Gmaj "
+    m_bassLine->setPlainText("Bass: Cmaj Gmaj Cmaj Gmaj Cmaj Gmaj Cmaj Gmaj "
                              "Cmaj Gmaj Cmaj Gmaj Cmaj Gmaj Cmaj Gmaj Cmaj Gmaj");
     m_bassLine->setFixedHeight(88);
     m_bassLine->setPlaceholderText("C G Am F  \u00b7  Cmaj Gmaj");

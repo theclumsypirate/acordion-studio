@@ -38,7 +38,7 @@ static QString nearestKey(const QString &note, const QHash<QString, QPolygonF> &
 // NEW SF2 "Stradella 120" preset structure (per README and sample_index.txt)
 // Program 0 "Stradella 120": 120 real buttons
 //   CB (Counterbass):       MIDI 8-27
-//   Bas (Bass/Root):        MIDI 28-47
+//   Bass (root):            MIDI 28-47
 //   Major (M):              MIDI 48-67
 //   Minor (m):              MIDI 68-87
 //   seventh (7):            MIDI 88-107
@@ -131,7 +131,7 @@ static int bassTokenToSf2Key(const QString &tok) {
     // Get the root note's SF2 key in the bass range MIDI 28-47
     int rootKey = bassRootToSf2Key(root);
     // The SF2 Program 0 handles chord quality automatically based on the
-    // MIDI note range: 28-47=Bas(root), 48-67=Maj, 68-87=min, 88-107=7th, 108-127=Dim7.
+    // MIDI note range: 28-47=Bass(root), 48-67=Maj, 68-87=min, 88-107=7th, 108-127=Dim7.
     // Just returning the root key is sufficient.
     return rootKey;
 }
@@ -176,8 +176,8 @@ int main(int argc, char *argv[]) {
     QString text = QString::fromUtf8(f.readAll());
     QString melodyLine, bassLine;
     for (const QString &l : text.split('\n')) {
-        if (l.startsWith("Melodie:") || l.startsWith("Melody:")) melodyLine = l.mid(l.indexOf(':') + 1);
-        else if (l.startsWith("Bas:") || l.startsWith("Bass:")) bassLine = l.mid(l.indexOf(':') + 1);
+        if (l.startsWith("Melody:")) melodyLine = l.mid(l.indexOf(':') + 1);
+        else if (l.startsWith("Bass:")) bassLine = l.mid(l.indexOf(':') + 1);
     }
     QVector<Theory::SongEvent> song = Theory::parseSong(melodyLine, bassLine, bpm);
     // Keep the raw bass tokens (chord labels like C, G, Am, C2) in step order,

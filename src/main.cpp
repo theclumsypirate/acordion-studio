@@ -77,8 +77,8 @@ int main(int argc, char *argv[]) {
         QStringList lines = text.split('\n');
         QStringList melodyTokens, bassTokens;
         for (const QString &l : lines) {
-            if (l.startsWith("Melodie:") || l.startsWith("Melody:")) melodyTokens << l.mid(l.indexOf(':') + 1);
-            else if (l.startsWith("Bas:") || l.startsWith("Bass:")) bassTokens << l.mid(l.indexOf(':') + 1);
+            if (l.startsWith("Melody:")) melodyTokens << l.mid(l.indexOf(':') + 1);
+            else if (l.startsWith("Bass:")) bassTokens << l.mid(l.indexOf(':') + 1);
         }
         QString melody, bass;
         for (const QString &l : melodyTokens) melody += l + "\n";

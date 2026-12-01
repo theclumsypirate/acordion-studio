@@ -72,8 +72,8 @@ int main(int argc, char **argv) {
     QStringList lines = readText(songFile).split('\n');
     QString melody, bass;
     for (const QString &l : lines) {
-        if (l.startsWith("Melodie:") || l.startsWith("Melody:")) melody = l.mid(l.indexOf(':') + 1);
-        else if (l.startsWith("Bas:") || l.startsWith("Bass:")) bass = l.mid(l.indexOf(':') + 1);
+        if (l.startsWith("Melody:")) melody = l.mid(l.indexOf(':') + 1);
+        else if (l.startsWith("Bass:")) bass = l.mid(l.indexOf(':') + 1);
     }
     QVector<Theory::SongEvent> song = Theory::parseSong(melody, bass, bpm);
     double beat = 60.0 / bpm;

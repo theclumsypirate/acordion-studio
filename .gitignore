@@ -18,6 +18,8 @@ src/cli_fast/acordion-cli-fast
 /acordion-qt
 /acordion-capture
 *.bak
+*.bak2
+src/mainwindow_*.cpp
 __pycache__/
 *.pyc
 

@@ -9,11 +9,11 @@ be exported to a video with real SoundFont audio.
 One token per beat. `|` only separates measures and is ignored.
 
 ```text
-Melodie: E3 E3 F3 G3 G3 F3 E3 D3 C3 C3 D3 E3 E3 D3 D3 E3 E3 F3 G3 G3 F3 E3 D3 C3 C3 D3 E3 D3 C3 C3
-Bas: Cmaj Gmaj Cmaj Gmaj Cmaj Gmaj Cmaj Gmaj Cmaj Gmaj Cmaj Gmaj Cmaj Gmaj Cmaj Gmaj Cmaj Gmaj
+Melody: E3 E3 F3 G3 G3 F3 E3 D3 C3 C3 D3 E3 E3 D3 D3 E3 E3 F3 G3 G3 F3 E3 D3 C3 C3 D3 E3 D3 C3 C3
+Bass: Cmaj Gmaj Cmaj Gmaj Cmaj Gmaj Cmaj Gmaj Cmaj Gmaj Cmaj Gmaj Cmaj Gmaj Cmaj Gmaj Cmaj Gmaj
 ```
 
-* `Melodie:` starts the melody line and `Bas:` the bass line; both labels are
+* `Melody:` starts the melody line and `Bass:` the bass line; both labels are
   optional, the two boxes in the app already know which is which.
 * **Melody** - one note per beat: `C3`, `F#4`, `Bb2` or the solfege names
   `do re mi fa sol la si`, with an optional octave (`do5`).

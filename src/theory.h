@@ -92,7 +92,7 @@ inline int parseNoteToken(QString t) {
 
 // A song token only counts as a note when the *whole* token is one.  Without
 // this test any word that happens to start with A-G becomes a note, so a label
-// ("Bas:") or a stray word in the text made a random note start mid-song.
+// ("Bass:") or a stray word in the text made a random note start mid-song.
 inline bool isMelodyToken(const QString &t) {
     static const QRegularExpression re(
         QStringLiteral("^(?:do|re|mi|fa|sol|la|si|[a-g])(?:#|b)?\\d{0,2}[.,;]?$"),
@@ -111,11 +111,11 @@ struct SongEvent { double beat; QStringList melody; QStringList bass; };
 
 inline QVector<SongEvent> parseSong(const QString &melodyLine, const QString &bassLine, double bpm = 120) {
     Q_UNUSED(bpm)
-    // The song may be written with the labels shown in the README ("Melodie:" /
-    // "Bas:"), so drop a leading label before the tokens are read instead of
+    // The song may be written with the labels shown in the README ("Melody:" /
+    // "Bass:"), so drop a leading label before the tokens are read instead of
     // turning it into a rest.
     static const QRegularExpression labelRe(
-        QStringLiteral("^(?:melodie|melody|mel|bas|bass)\\s*:"),
+        QStringLiteral("^(?:melody|bass)\\s*:"),
         QRegularExpression::CaseInsensitiveOption);
     QString melLine = melodyLine.trimmed();
     QString basLine = bassLine.trimmed();
