@@ -112,7 +112,11 @@ int main(int argc, char **argv) {
 
     QProcess ffmpeg;
     QStringList args {"-y", "-framerate", QString::number(fps), "-i", tmp.path() + "/f%05d.png",
-                      "-i", tmp.path() + "/audio.wav", "-c:v", "libvpx-vp9", "-b:v", "2M",
+                      "-i", tmp.path() + "/audio.wav",
+                      // libvpx needs even frame dimensions; --width/--height
+                      // are free-form, so round down here.
+                      "-vf", "scale=trunc(iw/2)*2:trunc(ih/2)*2",
+                      "-c:v", "libvpx-vp9", "-b:v", "2M",
                       "-c:a", "libopus", out};
     ffmpeg.start("ffmpeg", args);
     ffmpeg.waitForFinished(-1);
