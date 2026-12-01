@@ -13,12 +13,12 @@
 #include <QTemporaryDir>
 #include <QElapsedTimer>
 #include <QStackedWidget>
-#include <QSlider>
 #include <QSettings>
 #include <QShortcut>
 #include <QFrame>
 #include <QKeySequence>
 #include <QDialog>
+#include <QColorDialog>
 #include <QProgressBar>
 #include <QFile>
 #include <algorithm>
@@ -26,6 +26,9 @@
 #ifndef ASSET_DIR
 #define ASSET_DIR "assets"
 #endif
+
+// The song plays at a fixed tempo; the transport tick follows it.
+static const int kSongBpm = 120;
 
 #include "renderer.h"
 #include "audio.h"
@@ -45,6 +48,8 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
 
     QString modelError;
     m_renderer = new Renderer(this);
+    m_renderer->setKeyHighlight(QColor(settings.value("appearance/keyHighlight", "#5AB4FF").toString()));
+    m_renderer->setBassHighlight(QColor(settings.value("appearance/bassHighlight", "#FFB048").toString()));
     const bool modelOk = m_renderer->loadModel(QString(ASSET_DIR) + "/accordion_front.png", &modelError);
 
     QString audioError;
@@ -77,8 +82,6 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
     row->addWidget(content, 1);
 
     connect(&m_timer, &QTimer::timeout, this, &MainWindow::tick);
-    connect(m_play, &QAbstractButton::clicked, this, &MainWindow::play);
-    connect(m_stop, &QAbstractButton::clicked, this, &MainWindow::stop);
 
     QShortcut *exportSc = new QShortcut(QKeySequence("Ctrl+E"), this);
     connect(exportSc, &QShortcut::activated, this, &MainWindow::exportVideo);
@@ -177,6 +180,17 @@ QWidget *MainWindow::buildHeader() {
     m_statusBadge = new Fluent::Badge("Ready", head);
     h->addWidget(m_statusBadge, 0, Qt::AlignVCenter);
 
+    m_play = new Fluent::PushButton("Play", Fluent::PushButton::Primary, head);
+    m_play->setGlyph(Fluent::Glyph::Play);
+    m_play->setToolTip("Play the song \u00b7 Space stops \u00b7 Z\u2013M and Q\u2013U play notes");
+    connect(m_play, &QAbstractButton::clicked, this, &MainWindow::play);
+    h->addWidget(m_play, 0, Qt::AlignVCenter);
+
+    m_stop = new Fluent::PushButton("Stop", Fluent::PushButton::Subtle, head);
+    m_stop->setGlyph(Fluent::Glyph::Stop);
+    connect(m_stop, &QAbstractButton::clicked, this, &MainWindow::stop);
+    h->addWidget(m_stop, 0, Qt::AlignVCenter);
+
     m_export = new Fluent::PushButton("Export video", Fluent::PushButton::Primary, head);
     m_export->setGlyph(Fluent::Glyph::Download);
     m_export->setToolTip("Render the song to a WebM video (Ctrl+E)");
@@ -237,61 +251,6 @@ QWidget *MainWindow::buildPerformPage() {
     s->addWidget(m_bassLine);
     s->addStretch(1);
     rv->addWidget(song, 1);
-
-    Fluent::Card *transport = new Fluent::Card(rail);
-    QVBoxLayout *t = new QVBoxLayout(transport);
-    t->setContentsMargins(20, 18, 20, 18);
-    t->setSpacing(12);
-    QLabel *transTitle = new QLabel("Transport", transport);
-    transTitle->setObjectName("h2");
-    t->addWidget(transTitle);
-
-    QHBoxLayout *buttons = new QHBoxLayout;
-    buttons->setSpacing(10);
-    m_play = new Fluent::PushButton("Play", Fluent::PushButton::Primary, transport);
-    m_play->setGlyph(Fluent::Glyph::Play);
-    m_play->setMinimumWidth(120);
-    m_stop = new Fluent::PushButton("Stop", Fluent::PushButton::Subtle, transport);
-    m_stop->setGlyph(Fluent::Glyph::Stop);
-    m_stop->setMinimumWidth(110);
-    buttons->addWidget(m_play);
-    buttons->addWidget(m_stop);
-    buttons->addStretch(1);
-    t->addLayout(buttons);
-
-    QLabel *tempoLabel = new QLabel("TEMPO", transport);
-    tempoLabel->setObjectName("field");
-    t->addWidget(tempoLabel);
-
-    QHBoxLayout *tempo = new QHBoxLayout;
-    tempo->setSpacing(12);
-    m_bpm = new QSpinBox(transport);
-    m_bpm->setRange(40, 240);
-    m_bpm->setValue(120);
-    m_bpm->setFixedWidth(86);
-    m_bpm->setAlignment(Qt::AlignCenter);
-    m_bpmSlider = new QSlider(Qt::Horizontal, transport);
-    m_bpmSlider->setRange(40, 240);
-    m_bpmSlider->setValue(120);
-    m_bpmSlider->setPageStep(4);
-    QLabel *bpmUnit = new QLabel("BPM", transport);
-    bpmUnit->setObjectName("sub");
-    tempo->addWidget(m_bpm);
-    tempo->addWidget(m_bpmSlider, 1);
-    tempo->addWidget(bpmUnit);
-    t->addLayout(tempo);
-
-    QLabel *hint = new QLabel("Space stops \u00b7 Z\u2013M and Q\u2013U play notes", transport);
-    hint->setObjectName("field");
-    t->addWidget(hint);
-    rv->addWidget(transport);
-
-    connect(m_bpm, &QSpinBox::valueChanged, this, [this](int value) {
-        if (m_bpmSlider && m_bpmSlider->value() != value) m_bpmSlider->setValue(value);
-    });
-    connect(m_bpmSlider, &QSlider::valueChanged, this, [this](int value) {
-        if (m_bpm && m_bpm->value() != value) m_bpm->setValue(value);
-    });
 
     h->addWidget(rail);
     return page;
@@ -403,6 +362,58 @@ QWidget *MainWindow::buildSettingsPage() {
     lv->addLayout(chips);
     v->addWidget(look);
 
+    Fluent::Card *highlight = new Fluent::Card(page);
+    QVBoxLayout *hv = new QVBoxLayout(highlight);
+    hv->setContentsMargins(22, 20, 22, 22);
+    hv->setSpacing(6);
+    QLabel *hlTitle = new QLabel("Highlight colours", highlight);
+    hlTitle->setObjectName("h2");
+    QLabel *hlSub = new QLabel("Colour of the keys and buttons while they sound.", highlight);
+    hlSub->setObjectName("sub");
+    hv->addWidget(hlTitle);
+    hv->addWidget(hlSub);
+
+    const QList<QPair<QString, QString>> hlColors = {
+        {"Sky", "#5AB4FF"}, {"Ice", "#9BE7FF"}, {"Teal", "#2FD6C3"},
+        {"Violet", "#A78BFA"}, {"Coral", "#FF6B6B"}, {"Amber", "#FFB048"}};
+
+    auto addColorRow = [&](const QString &label, QList<Fluent::ColorChip *> *chipsOut, bool piano) {
+        hv->addSpacing(10);
+        QLabel *rowLabel = new QLabel(label, highlight);
+        rowLabel->setObjectName("field");
+        hv->addWidget(rowLabel);
+        QHBoxLayout *row = new QHBoxLayout;
+        row->setSpacing(8);
+        const QColor current = piano ? m_renderer->keyHighlight() : m_renderer->bassHighlight();
+        for (const QPair<QString, QString> &entry : hlColors) {
+            Fluent::ColorChip *chip = new Fluent::ColorChip(QColor(entry.second), highlight);
+            chip->setToolTip(entry.first);
+            chip->setSelected(current.name().compare(entry.second, Qt::CaseInsensitive) == 0);
+            connect(chip, &QAbstractButton::clicked, this, [this, chip, piano]() {
+                if (piano) pickKeyHighlight(chip->color());
+                else pickBassHighlight(chip->color());
+            });
+            chipsOut->append(chip);
+            row->addWidget(chip);
+        }
+        Fluent::PushButton *custom = new Fluent::PushButton("Custom\u2026", Fluent::PushButton::Subtle, highlight);
+        custom->setCompact(true);
+        connect(custom, &QAbstractButton::clicked, this, [this, piano]() {
+            const QColor start = piano ? m_renderer->keyHighlight() : m_renderer->bassHighlight();
+            const QColor picked = QColorDialog::getColor(start, this,
+                    piano ? "Piano highlight" : "Bass highlight");
+            if (!picked.isValid()) return;
+            if (piano) pickKeyHighlight(picked);
+            else pickBassHighlight(picked);
+        });
+        row->addWidget(custom);
+        row->addStretch(1);
+        hv->addLayout(row);
+    };
+    addColorRow("PIANO KEYS", &m_keyChips, true);
+    addColorRow("BASS BUTTONS", &m_bassChips, false);
+    v->addWidget(highlight);
+
     Fluent::Card *session = new Fluent::Card(page);
     QVBoxLayout *sv = new QVBoxLayout(session);
     sv->setContentsMargins(22, 20, 22, 22);
@@ -432,7 +443,7 @@ void MainWindow::showPage(int index) {
     static const char *subs[3] = {
         "Play the song and watch every key light up in real time",
         "All 120 Stradella buttons \u2014 click one to hear it",
-        "Theme, accent colour and session details"};
+        "Theme, accent colour, highlight colours and session details"};
     if (m_pageTitle) m_pageTitle->setText(titles[index]);
     if (m_pageSub) m_pageSub->setText(subs[index]);
 }
@@ -457,6 +468,22 @@ void MainWindow::pickAccent(const QColor &color) {
     if (m_statusBadge) m_statusBadge->setDotColor(Fluent::accent());
     if (m_renderer) m_renderer->update();
     update();
+}
+
+void MainWindow::pickKeyHighlight(const QColor &color) {
+    if (!color.isValid()) return;
+    m_renderer->setKeyHighlight(color);
+    for (Fluent::ColorChip *chip : m_keyChips)
+        chip->setSelected(chip->color().rgb() == color.rgb());
+    QSettings("Acordeon", "Studio").setValue("appearance/keyHighlight", color.name());
+}
+
+void MainWindow::pickBassHighlight(const QColor &color) {
+    if (!color.isValid()) return;
+    m_renderer->setBassHighlight(color);
+    for (Fluent::ColorChip *chip : m_bassChips)
+        chip->setSelected(chip->color().rgb() == color.rgb());
+    QSettings("Acordeon", "Studio").setValue("appearance/bassHighlight", color.name());
 }
 
 void MainWindow::setStatus(const QString &text, const QColor &dot) {
@@ -563,7 +590,7 @@ void MainWindow::play() {
     stop();
     m_song = Theory::parseSong(m_melody->toPlainText(), m_bassLine->toPlainText());
     m_step = 0;
-    m_timer.start(60000 / m_bpm->value());
+    m_timer.start(60000 / kSongBpm);
     setStatus("Playing…");
 }
 
@@ -579,7 +606,7 @@ void MainWindow::tick() {
     for (const QString &l : Theory::bassLabelsForNotes(e.bass)) bassLabels.insert(l);
     setActiveBassIds(bassIdsForLabels(bassLabels));
     const int gate = m_gate;
-    QTimer::singleShot((int)(60000 / m_bpm->value() * 0.85), this, [this, gate]() {
+    QTimer::singleShot((int)(60000 / kSongBpm * 0.85), this, [this, gate]() {
         if (gate != m_gate) return;   // a newer run (or Stop) owns the keyboard now
         m_audio.allOff();
         this->m_renderer->setActiveNotes({});
@@ -602,7 +629,7 @@ void MainWindow::exportVideo() {
     QApplication::processEvents();
     QTemporaryDir tmp;
     if (!tmp.isValid()) return;
-    const int bpm = m_bpm->value() > 0 ? m_bpm->value() : 120;
+    const int bpm = kSongBpm;
     const double beatSec = 60.0 / bpm;
     if (m_song.isEmpty())
         m_song = Theory::parseSong(m_melody->toPlainText(), m_bassLine->toPlainText(), bpm);

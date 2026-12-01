@@ -1,7 +1,6 @@
 #pragma once
 #include <QMainWindow>
 #include <QPlainTextEdit>
-#include <QSpinBox>
 #include <QPushButton>
 #include <QLabel>
 #include <QTimer>
@@ -12,7 +11,6 @@
 #include "fluent/fluent.h"
 
 class QStackedWidget;
-class QSlider;
 
 class MainWindow : public QMainWindow {
     Q_OBJECT
@@ -33,6 +31,8 @@ private slots:
     void showPage(int index);
     void setDarkTheme(bool dark);
     void pickAccent(const QColor &color);
+    void pickKeyHighlight(const QColor &color);
+    void pickBassHighlight(const QColor &color);
 
 private:
     QWidget *buildSidebar();
@@ -49,8 +49,6 @@ private:
     AudioEngine m_audio;
     QPlainTextEdit *m_melody = nullptr;
     QPlainTextEdit *m_bassLine = nullptr;
-    QSpinBox *m_bpm = nullptr;
-    QSlider *m_bpmSlider = nullptr;
     Fluent::PushButton *m_play = nullptr;
     Fluent::PushButton *m_stop = nullptr;
     Fluent::PushButton *m_export = nullptr;
@@ -63,6 +61,8 @@ private:
     QLabel *m_pageSub = nullptr;
     QLabel *m_aboutInfo = nullptr;
     QList<Fluent::ColorChip *> m_chips;
+    QList<Fluent::ColorChip *> m_keyChips;   // piano highlight presets
+    QList<Fluent::ColorChip *> m_bassChips;  // bass highlight presets
     QList<QPushButton *> m_bassButtons;
     QTimer m_timer;
     QVector<Theory::SongEvent> m_song;

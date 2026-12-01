@@ -1,5 +1,6 @@
 #pragma once
 #include <QWidget>
+#include <QColor>
 #include <QImage>
 #include <QPolygonF>
 #include <QSet>
@@ -23,6 +24,11 @@ public:
     void setActiveBassIds(const QSet<int> &ids);
     void setSqueeze(float v);
     float squeeze() const;
+    // Colour of the highlight painted over a pressed key / bass button.
+    void setKeyHighlight(const QColor &c);
+    void setBassHighlight(const QColor &c);
+    QColor keyHighlight() const { return m_keyColor; }
+    QColor bassHighlight() const { return m_bassColor; }
     bool isReady() const;
     int primitiveCount() const;
     QImage grabFramebuffer() const;
@@ -40,6 +46,8 @@ private:
     QVector<QPolygonF> m_bassPolyById;
     QSet<QString> m_activeNotes;
     QSet<int> m_activeBass;
+    QColor m_keyColor{90, 180, 255};    // light blue, piano keys
+    QColor m_bassColor{255, 176, 72};   // warm amber, bass buttons
     float m_squeeze = 1.0f;
     QMatrix4x4 m_view, m_projection;
     QVector3D m_center;

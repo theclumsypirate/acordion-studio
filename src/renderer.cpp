@@ -64,7 +64,7 @@ QImage highlightPoly(const QImage &base, const QPolygonF &poly) {
     QPainter gp(&result);
     gp.setRenderHint(QPainter::Antialiasing, true);
     gp.setPen(Qt::NoPen);
-    gp.setBrush(QColor(170, 210, 255, 18));
+    gp.setBrush(QColor(120, 200, 255, 70));
     gp.drawPolygon(glow);
 
     // Shadow
@@ -82,17 +82,17 @@ QImage highlightPoly(const QImage &base, const QPolygonF &poly) {
     tp.setClipRegion(QRegion(QPolygon(tight.toPolygon())));
 
     QLinearGradient grad(QPointF(r.left(), r.top()), QPointF(r.left(), r.bottom()));
-    grad.setColorAt(0.0, QColor(180, 210, 255, 18));
-    grad.setColorAt(0.55, QColor(210, 230, 255, 28));
-    grad.setColorAt(1.0, QColor(210, 240, 255, 36));
+    grad.setColorAt(0.0, QColor(140, 215, 255, 110));
+    grad.setColorAt(0.55, QColor(90, 180, 255, 145));
+    grad.setColorAt(1.0, QColor(40, 140, 255, 180));
     tp.setBrush(QBrush(grad));
-    tp.setPen(QPen(QColor(240, 248, 255, 45), 1.0));
+    tp.setPen(QPen(QColor(225, 245, 255, 200), 1.4));
     tp.drawPolygon(tight);
 
     // Edge highlight
     QPainter ep(&result);
     ep.setRenderHint(QPainter::Antialiasing);
-    ep.setPen(QPen(QColor(240, 248, 255, 45), 1.0));
+    ep.setPen(QPen(QColor(225, 245, 255, 200), 1.4));
     ep.drawLine(tight[0], tight[1]);
 
     // Contact shadow
@@ -296,6 +296,18 @@ float Renderer::squeeze() const {
     return m_squeeze;
 }
 
+void Renderer::setKeyHighlight(const QColor &c) {
+    if (!c.isValid() || c == m_keyColor) return;
+    m_keyColor = c;
+    update();
+}
+
+void Renderer::setBassHighlight(const QColor &c) {
+    if (!c.isValid() || c == m_bassColor) return;
+    m_bassColor = c;
+    update();
+}
+
 bool Renderer::isReady() const {
     return m_ready;
 }
@@ -331,6 +343,11 @@ void Renderer::paintEvent(QPaintEvent *event) {
 
 void Renderer::renderScene(QPainter &p) const {
     p.setRenderHint(QPainter::Antialiasing, true);
+    // Glow, gradient and edge are all derived from the colour picked in the
+    // settings, so any hue keeps the same depth.
+    auto tint = [](QColor c, int alpha) { c.setAlpha(alpha); return c; };
+    const QColor keyColor = m_keyColor;
+    const QColor bassColor = m_bassColor;
 
     // Draw base image
     p.drawImage(rect(), m_baseImg.scaled(size(), Qt::KeepAspectRatioByExpanding, Qt::SmoothTransformation));
@@ -343,7 +360,7 @@ void Renderer::renderScene(QPainter &p) const {
             QPolygonF glow = glowPoly(poly);
             p.setRenderHint(QPainter::Antialiasing, true);
             p.setPen(Qt::NoPen);
-            p.setBrush(QColor(170, 210, 255, 18));
+            p.setBrush(tint(keyColor, 70));
             p.drawPolygon(glow);
             // Draw tint
             QRectF r = poly.boundingRect();
@@ -351,14 +368,14 @@ void Renderer::renderScene(QPainter &p) const {
             p.setCompositionMode(QPainter::CompositionMode_SourceOver);
             p.setClipRegion(QRegion(QPolygon(poly.toPolygon())));
             QLinearGradient grad(QPointF(r.left(), r.top()), QPointF(r.left(), r.bottom()));
-            grad.setColorAt(0.0, QColor(180, 210, 255, 18));
-            grad.setColorAt(0.55, QColor(210, 230, 255, 28));
-            grad.setColorAt(1.0, QColor(210, 240, 255, 36));
+            grad.setColorAt(0.0, tint(keyColor.lighter(130), 110));
+            grad.setColorAt(0.55, tint(keyColor, 145));
+            grad.setColorAt(1.0, tint(keyColor.darker(120), 180));
             p.setBrush(QBrush(grad));
-            p.setPen(QPen(QColor(240, 248, 255, 45), 1.0));
+            p.setPen(QPen(tint(keyColor.lighter(160), 205), 1.4));
             p.drawPolygon(poly);
             // Edge highlight
-            p.setPen(QPen(QColor(240, 248, 255, 45), 1.0));
+            p.setPen(QPen(tint(keyColor.lighter(160), 205), 1.4));
             p.drawLine(poly[0], poly[1]);
         }
     }
@@ -378,7 +395,7 @@ void Renderer::renderScene(QPainter &p) const {
                 glow << QPointF(c.x() + (q.x() - c.x()) * 1.08, c.y() + (q.y() - c.y()) * 1.10);
             p.setRenderHint(QPainter::Antialiasing, true);
             p.setPen(Qt::NoPen);
-            p.setBrush(QColor(170, 210, 255, 18));
+            p.setBrush(tint(bassColor, 55));
             p.drawPolygon(glow);
             // Shadow
             QPolygonF shadow;
@@ -393,10 +410,10 @@ void Renderer::renderScene(QPainter &p) const {
             p.setRenderHint(QPainter::Antialiasing);
             p.setClipRegion(QRegion(QPolygon(poly.toPolygon())));
             QLinearGradient grad(QPointF(br.left(), br.top()), QPointF(br.left(), br.bottom()));
-            grad.setColorAt(0.0, QColor(255, 208, 128, 155));
-            grad.setColorAt(1.0, QColor(255, 168, 64, 215));
+            grad.setColorAt(0.0, tint(bassColor.lighter(125), 155));
+            grad.setColorAt(1.0, tint(bassColor, 215));
             p.setBrush(QBrush(grad));
-            p.setPen(QPen(QColor(255, 238, 205, 195), 1.2));
+            p.setPen(QPen(tint(bassColor.lighter(150), 195), 1.2));
             p.drawPolygon(poly);
             p.setClipping(false);
         }
