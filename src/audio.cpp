@@ -178,6 +178,7 @@ bool AudioEngine::init(const QString &soundFont, QString *error) {
 
 bool AudioEngine::startLive() {
     if (!m_synth || m_stream) return false;
+    allOff();                    // no voice survives from a previous stream
     PaError err = Pa_Initialize();
     if (err != paNoError) return false;
     g_engine = this;
@@ -262,6 +263,16 @@ void AudioEngine::process(float *out, int frames, int sampleRate) {
 bool AudioEngine::renderSong(const QVector<Theory::SongEvent> &song, int bpm,
                              const QString &wavPath, double tailSeconds) {
     if (!m_synth || !m_api) return false;
+    // The live stream pulls audio on its own thread; stop it while rendering so
+    // the exported file cannot capture live notes and one thread touches the
+    // synth at a time.  It is restarted when the render finishes.
+    const bool wasLive = m_stream != nullptr;
+    if (wasLive) stopLive();
+    struct LiveRestart {
+        AudioEngine *self;
+        bool live;
+        ~LiveRestart() { if (live) self->startLive(); }
+    } restart{this, wasLive};
     allOff();
     const int rate = 44100;
     const double beat = 60.0 / (bpm > 0 ? bpm : 120);

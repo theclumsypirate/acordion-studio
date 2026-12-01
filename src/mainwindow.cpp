@@ -538,6 +538,7 @@ void MainWindow::keyReleaseEvent(QKeyEvent *e) {
 
 void MainWindow::stop() {
     m_timer.stop();
+    ++m_gate;                    // pending release callbacks belong to the old run
     m_audio.allOff();
     m_renderer->setActiveNotes({});
     setActiveBassIds({});
@@ -577,7 +578,9 @@ void MainWindow::tick() {
     QSet<QString> bassLabels;
     for (const QString &l : Theory::bassLabelsForNotes(e.bass)) bassLabels.insert(l);
     setActiveBassIds(bassIdsForLabels(bassLabels));
-    QTimer::singleShot((int)(60000 / m_bpm->value() * 0.85), this, [this]() {
+    const int gate = m_gate;
+    QTimer::singleShot((int)(60000 / m_bpm->value() * 0.85), this, [this, gate]() {
+        if (gate != m_gate) return;   // a newer run (or Stop) owns the keyboard now
         m_audio.allOff();
         this->m_renderer->setActiveNotes({});
         this->setActiveBassIds({});

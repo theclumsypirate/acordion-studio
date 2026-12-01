@@ -64,7 +64,11 @@ inline int parseNoteToken(QString t) {
     static const QHash<QString, int> solf = {{"do",0},{"re",2},{"mi",4},{"fa",5},{"sol",7},{"la",9},{"si",11}};
     QString base;
     int i = 0;
-    if (t.size() >= 2 && solf.contains(t.left(2))) { base = t.left(2); i = 2; }
+    // "sol" has three letters, so it has to be matched before the two-letter
+    // solfège names: t.left(2) == "so" is not in the table and "s" is not a
+    // note letter, which silently dropped every sol from the song.
+    if (t.startsWith("sol")) { base = "sol"; i = 3; }
+    else if (t.size() >= 2 && solf.contains(t.left(2))) { base = t.left(2); i = 2; }
     else if (t.size() >= 1 && t[0] >= 'a' && t[0] <= 'g') { base = t.left(1); i = 1; }
     else return -1;
     int accidental = 0;
@@ -86,6 +90,23 @@ inline int parseNoteToken(QString t) {
     return 12 * (oct + 1) + pc + accidental;
 }
 
+// A song token only counts as a note when the *whole* token is one.  Without
+// this test any word that happens to start with A-G becomes a note, so a label
+// ("Bas:") or a stray word in the text made a random note start mid-song.
+inline bool isMelodyToken(const QString &t) {
+    static const QRegularExpression re(
+        QStringLiteral("^(?:do|re|mi|fa|sol|la|si|[a-g])(?:#|b)?\\d{0,2}[.,;]?$"),
+        QRegularExpression::CaseInsensitiveOption);
+    return re.match(t.trimmed()).hasMatch();
+}
+
+inline bool isBassToken(const QString &t) {
+    static const QRegularExpression re(
+        QStringLiteral("^[a-g](?:#|b)?(?:min7|maj7|dim7|dim|min|maj|m|7)?\\d?[.,;]?$"),
+        QRegularExpression::CaseInsensitiveOption);
+    return re.match(t.trimmed()).hasMatch();
+}
+
 struct SongEvent { double beat; QStringList melody; QStringList bass; };
 
 inline QVector<SongEvent> parseSong(const QString &melodyLine, const QString &bassLine, double bpm = 120) {
@@ -95,6 +116,13 @@ inline QVector<SongEvent> parseSong(const QString &melodyLine, const QString &ba
     // Remove bar-line separators so they don't create empty/unplayable steps
     m.removeAll("|");
     b.removeAll("|");
+    // "do, mi sol." is ordinary typing: drop trailing punctuation so the token
+    // still reads as one note.
+    auto clean = [](QString t) {
+        t = t.trimmed();
+        while (!t.isEmpty() && QStringLiteral(",.;").contains(t.back())) t.chop(1);
+        return t;
+    };
     QVector<SongEvent> out;
     int n = std::max(m.size(), b.size());
     for (int i = 0; i < n; ++i) {
@@ -105,12 +133,13 @@ inline QVector<SongEvent> parseSong(const QString &melodyLine, const QString &ba
             double dur = 1.0;
             int colon = tok.indexOf(':');
             if (colon > 0) { dur = tok.mid(colon + 1).toDouble(); tok = tok.left(colon); }
-            int midi = parseNoteToken(tok);
+            tok = clean(tok);
+            int midi = isMelodyToken(tok) ? parseNoteToken(tok) : -1;
             if (midi >= 0) e.melody = {midiToNote(midi)};
         }
         if (i < b.size()) {
-            QString tok = b[i];
-            if (tok != "-") {
+            QString tok = clean(b[i]);
+            if (tok != "-" && isBassToken(tok)) {
                 // C = major chord, Am = minor, G7 = dominant, Cdim = diminished,
                 // Am7 = minor seventh, C2 = single bass note
                 // Suffixes are checked before the octave form, otherwise "G7"
