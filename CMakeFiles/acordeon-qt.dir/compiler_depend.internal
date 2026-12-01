@@ -2885,6 +2885,7 @@ CMakeFiles/acordeon-qt.dir/src/mainwindow.cpp.o
  /usr/include/x86_64-linux-gnu/qt6/QtCore/qversiontagging.h
  /usr/include/x86_64-linux-gnu/qt6/QtCore/qxptype_traits.h
  /usr/include/x86_64-linux-gnu/qt6/QtCore/qyieldcpu.h
+ /usr/include/x86_64-linux-gnu/qt6/QtGui/QAction
  /usr/include/x86_64-linux-gnu/qt6/QtGui/QImage
  /usr/include/x86_64-linux-gnu/qt6/QtGui/QKeyEvent
  /usr/include/x86_64-linux-gnu/qt6/QtGui/QMatrix4x4
@@ -2949,6 +2950,7 @@ CMakeFiles/acordeon-qt.dir/src/mainwindow.cpp.o
  /usr/include/x86_64-linux-gnu/qt6/QtWidgets/QHBoxLayout
  /usr/include/x86_64-linux-gnu/qt6/QtWidgets/QLabel
  /usr/include/x86_64-linux-gnu/qt6/QtWidgets/QMainWindow
+ /usr/include/x86_64-linux-gnu/qt6/QtWidgets/QMenuBar
  /usr/include/x86_64-linux-gnu/qt6/QtWidgets/QPlainTextEdit
  /usr/include/x86_64-linux-gnu/qt6/QtWidgets/QPushButton
  /usr/include/x86_64-linux-gnu/qt6/QtWidgets/QScrollArea
@@ -2968,6 +2970,8 @@ CMakeFiles/acordeon-qt.dir/src/mainwindow.cpp.o
  /usr/include/x86_64-linux-gnu/qt6/QtWidgets/qlayout.h
  /usr/include/x86_64-linux-gnu/qt6/QtWidgets/qlayoutitem.h
  /usr/include/x86_64-linux-gnu/qt6/QtWidgets/qmainwindow.h
+ /usr/include/x86_64-linux-gnu/qt6/QtWidgets/qmenu.h
+ /usr/include/x86_64-linux-gnu/qt6/QtWidgets/qmenubar.h
  /usr/include/x86_64-linux-gnu/qt6/QtWidgets/qplaintextedit.h
  /usr/include/x86_64-linux-gnu/qt6/QtWidgets/qpushbutton.h
  /usr/include/x86_64-linux-gnu/qt6/QtWidgets/qscrollarea.h
