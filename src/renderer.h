@@ -2,6 +2,7 @@
 #include <QWidget>
 #include <QColor>
 #include <QImage>
+#include <QRegion>
 #include <QPolygonF>
 #include <QSet>
 #include <QString>
@@ -39,11 +40,16 @@ protected:
 
 private:
     void renderScene(QPainter &p) const;
+    // Union of every black key polygon at the current widget size; a white key
+    // highlight subtracts it so the black keys in front stay black.
+    QRegion blackKeysRegion() const;
 
     QImage m_baseImg;
     QHash<QString, QPolygonF> m_keyPoly, m_blackKeyPoly;
     // One polygon per bass button, in key_map.json order (row major).
     QVector<QPolygonF> m_bassPolyById;
+    mutable QRegion m_blackRegion;
+    mutable QSize m_blackRegionSize{-1, -1};
     QSet<QString> m_activeNotes;
     QSet<int> m_activeBass;
     QColor m_keyColor{90, 180, 255};    // light blue, piano keys

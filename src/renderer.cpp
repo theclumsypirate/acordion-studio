@@ -217,11 +217,11 @@ bool Renderer::loadModel(const QString &path, QString *error) {
                 }
             }
             if (!poly.isEmpty()) {
-                m_keyPoly[k.value("name").toString()] = poly;
-                // Check if it's a black key (has 'half' field)
-                if (k.contains("half")) {
-                    m_blackKeyPoly[k.value("name").toString()] = poly;
-                }
+                const QString keyName = k.value("name").toString();
+                m_keyPoly[keyName] = poly;
+                // Black keys carry a sharp in their name; every entry also has a
+                // "half" measurement, so that field cannot tell them apart.
+                if (keyName.contains('#')) m_blackKeyPoly[keyName] = poly;
             }
         }
         
@@ -341,6 +341,25 @@ void Renderer::paintEvent(QPaintEvent *event) {
     renderScene(p);
 }
 
+QRegion Renderer::blackKeysRegion() const {
+    if (m_blackRegionSize == size() && !m_blackRegion.isEmpty()) return m_blackRegion;
+    QRegion region;
+    const double sx = width() / 1600.0, sy = height() / 900.0;
+    for (auto it = m_blackKeyPoly.constBegin(); it != m_blackKeyPoly.constEnd(); ++it) {
+        const QRegion key(QPolygon(scalePoly(it.value(), sx, sy).toPolygon()));
+        // Grow by a pixel so no coloured rim leaks along the black key outline.
+        QRegion grown = key;
+        grown = grown.united(key.translated(1, 0));
+        grown = grown.united(key.translated(-1, 0));
+        grown = grown.united(key.translated(0, 1));
+        grown = grown.united(key.translated(0, -1));
+        region = region.united(grown);
+    }
+    m_blackRegion = region;
+    m_blackRegionSize = size();
+    return m_blackRegion;
+}
+
 void Renderer::renderScene(QPainter &p) const {
     p.setRenderHint(QPainter::Antialiasing, true);
     // Glow, gradient and edge are all derived from the colour picked in the
@@ -353,9 +372,18 @@ void Renderer::renderScene(QPainter &p) const {
     p.drawImage(rect(), m_baseImg.scaled(size(), Qt::KeepAspectRatioByExpanding, Qt::SmoothTransformation));
 
     // Keys with highlighting
+    const QRegion blackKeys = blackKeysRegion();
     for (const QString &n : m_activeNotes) {
         if (m_keyPoly.contains(n)) {
             QPolygonF poly = scalePoly(m_keyPoly.value(n), width() / 1600.0, height() / 900.0);
+            // A white key is one full-height strip, so its tint would also paint
+            // over the black keys that are drawn in front of it.  The ODE tool
+            // fixed this by subtracting the black key polygons from the
+            // highlight mask; the same subtraction drives the clip region here.
+            const bool black = n.contains('#');
+            QRegion clip(poly.toPolygon());
+            if (!black) clip = clip.subtracted(blackKeys);
+            p.setClipRegion(clip);
             // Draw glow
             QPolygonF glow = glowPoly(poly);
             p.setRenderHint(QPainter::Antialiasing, true);
@@ -366,7 +394,6 @@ void Renderer::renderScene(QPainter &p) const {
             QRectF r = poly.boundingRect();
             p.setRenderHint(QPainter::Antialiasing);
             p.setCompositionMode(QPainter::CompositionMode_SourceOver);
-            p.setClipRegion(QRegion(QPolygon(poly.toPolygon())));
             QLinearGradient grad(QPointF(r.left(), r.top()), QPointF(r.left(), r.bottom()));
             grad.setColorAt(0.0, tint(keyColor.lighter(130), 110));
             grad.setColorAt(0.55, tint(keyColor, 145));
@@ -377,6 +404,7 @@ void Renderer::renderScene(QPainter &p) const {
             // Edge highlight
             p.setPen(QPen(tint(keyColor.lighter(160), 205), 1.4));
             p.drawLine(poly[0], poly[1]);
+            p.setClipping(false);
         }
     }
 
