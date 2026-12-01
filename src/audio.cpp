@@ -90,27 +90,43 @@ struct SchedEvent { long long frame; int chan; int key; int vel; bool on; };
 
 AudioEngine::AudioEngine() = default;
 
-AudioEngine::~AudioEngine() {
+AudioEngine::~AudioEngine() { shutdown(); }
+
+// Drops the synth but keeps the loaded library: switching SoundFonts must not
+// dlclose/dlopen libfluidsynth, its GLib type registration is not reloadable.
+void AudioEngine::releaseAudio() {
     stopLive();
     if (m_synth && m_api && m_api->delete_fluid_synth) m_api->delete_fluid_synth(m_synth);
     m_synth = nullptr;
     if (m_settings && m_api && m_api->delete_fluid_settings) m_api->delete_fluid_settings(m_settings);
     m_settings = nullptr;
+    m_sfId = -1;
+    m_sfName.clear();
+    m_active.clear();
+    m_bassActive.clear();
+}
+
+void AudioEngine::shutdown() {
+    releaseAudio();
     if (m_api && m_api->lib) dlclose(m_api->lib);
     delete m_api;
     m_api = nullptr;
+    m_profile = SoundProfile::Stradella;
 }
 
-bool AudioEngine::init(const QString &soundFont, QString *error) {
-    if (m_synth) return true;
-    m_api = new FluidApi();
-    const char *candidates[] = {"libfluidsynth.so.3", "libfluidsynth.so.2",
-                                "libfluidsynth.so", nullptr};
-    for (int i = 0; candidates[i] && !m_api->lib; ++i)
-        m_api->lib = dlopen(candidates[i], RTLD_NOW | RTLD_LOCAL);
-    if (!m_api->lib) {
-        if (error) *error = QString("libfluidsynth not found (%1)").arg(dlerror());
-        return false;
+bool AudioEngine::init(const QString &soundFont, SoundProfile profile, QString *error) {
+    releaseAudio();
+    m_profile = profile;
+    if (!m_api) {
+        m_api = new FluidApi();
+        const char *candidates[] = {"libfluidsynth.so.3", "libfluidsynth.so.2",
+                                    "libfluidsynth.so", nullptr};
+        for (int i = 0; candidates[i] && !m_api->lib; ++i)
+            m_api->lib = dlopen(candidates[i], RTLD_NOW | RTLD_LOCAL);
+        if (!m_api->lib) {
+            if (error) *error = QString("libfluidsynth not found (%1)").arg(dlerror());
+            return false;
+        }
     }
     auto sym = [this](const char *name) { return dlsym(m_api->lib, name); };
     m_api->new_fluid_settings = (void *(*)())sym("new_fluid_settings");
@@ -164,13 +180,22 @@ bool AudioEngine::init(const QString &soundFont, QString *error) {
     // channel 0: "Accordion Melody" (bank 0 / program 1) -> treble keyboard
     // channel 1: "Stradella 120"    (bank 0 / program 0) -> bass and chord buttons
     if (m_api->program_select) {
-        m_api->program_select(m_synth, 0, (unsigned int)m_sfId, 0, 1);
-        m_api->program_select(m_synth, 1, (unsigned int)m_sfId, 0, 0);
+        if (m_profile == SoundProfile::MsBasic) {
+            // Only the General MIDI Accordion preset is used from this SF3:
+            // both channels are set to bank 0 / program 21.
+            m_api->program_select(m_synth, 0, (unsigned int)m_sfId, 0, 21);
+            m_api->program_select(m_synth, 1, (unsigned int)m_sfId, 0, 21);
+        } else {
+            m_api->program_select(m_synth, 0, (unsigned int)m_sfId, 0, 1);
+            m_api->program_select(m_synth, 1, (unsigned int)m_sfId, 0, 0);
+        }
     }
-    // The melody samples sit one octave below the drawn F3..A6 keyboard, so the
-    // treble channel is transposed up 12 semitones.  Generator 51 is the MIDI
-    // coarse tune; the bass channel keeps its natural pitch.
-    if (m_api->set_gen) m_api->set_gen(m_synth, 0, 51, 12.0f);
+    // The Stradella melody samples sit one octave below the drawn F3..A6
+    // keyboard, so the treble channel is transposed up 12 semitones.  Generator
+    // 51 is the MIDI coarse tune; the bass channel keeps its natural pitch.
+    // MS Basic is a normal General MIDI preset and plays at written pitch.
+    if (m_profile == SoundProfile::Stradella && m_api->set_gen)
+        m_api->set_gen(m_synth, 0, 51, 12.0f);
     m_sfName = info.fileName();
     return true;
 }
@@ -201,7 +226,8 @@ void AudioEngine::noteOn(const QString &note, float velocity) {
     if (!m_synth || !m_api) return;
     int midi = Theory::noteToMidi(note);
     if (midi < 0) return;
-    midi = melodyKeyFor(midi);
+    // MS Basic is a GM preset: the drawn keyboard pitch is the sounding pitch.
+    if (m_profile == SoundProfile::Stradella) midi = melodyKeyFor(midi);
     int vel = (int)std::clamp(velocity * 127.f, 1.f, 127.f);
     m_api->noteon(m_synth, 0, midi, vel);
     m_active.insert(note, midi);
@@ -217,6 +243,17 @@ void AudioEngine::noteOff(const QString &note) {
 
 void AudioEngine::bassNoteOn(const QString &kind, const QString &root, float velocity) {
     if (!m_synth || !m_api) return;
+    if (m_profile == SoundProfile::MsBasic) {
+        // A GM accordion has no Stradella rows: sound the chord itself.
+        QStringList notes;
+        const int pc = Theory::noteToMidi(root);
+        if (pc < 0) return;
+        if (kind == "bass") notes = {Theory::midiToNote(pc)};
+        else if (kind == "cb") notes = {Theory::midiToNote(pc + 4)};
+        else notes = Theory::chordNotes(root, kind == "cb" ? "maj" : kind);
+        bassChordOn(notes, velocity);
+        return;
+    }
     int key = bassKeyFor(kind, root);
     if (key < 0) return;
     int vel = (int)std::clamp(velocity * 127.f, 1.f, 127.f);
@@ -226,6 +263,17 @@ void AudioEngine::bassNoteOn(const QString &kind, const QString &root, float vel
 
 void AudioEngine::bassNoteOff(const QString &kind, const QString &root) {
     if (!m_synth || !m_api) return;
+    if (m_profile == SoundProfile::MsBasic) {
+        for (auto it = m_bassActive.begin(); it != m_bassActive.end();) {
+            if (it.key().startsWith("ms:")) {
+                m_api->noteoff(m_synth, 1, it.value());
+                it = m_bassActive.erase(it);
+            } else {
+                ++it;
+            }
+        }
+        return;
+    }
     const QString id = kind + "/" + root;
     auto it = m_bassActive.find(id);
     if (it == m_bassActive.end()) return;
@@ -235,6 +283,20 @@ void AudioEngine::bassNoteOff(const QString &kind, const QString &root) {
 
 void AudioEngine::bassChordOn(const QStringList &notes, float velocity) {
     if (notes.isEmpty()) return;
+    if (m_profile == SoundProfile::MsBasic) {
+        if (!m_synth || !m_api) return;
+        const int vel = (int)std::clamp(velocity * 127.f, 1.f, 127.f);
+        for (const QString &n : notes) {
+            int midi = Theory::noteToMidi(n);
+            if (midi < 0) continue;
+            // Left-hand register: an octave below the written chord, never so
+            // low that the GM accordion turns to mud.
+            midi = std::clamp(midi - 12, 36, 60);
+            if (m_api->noteon(m_synth, 1, midi, vel) != 0) continue;
+            m_bassActive.insert("ms:" + QString::number(midi), midi);
+        }
+        return;
+    }
     const QString kind = notes.size() == 1 ? QString("bass") : classifyBassNotes(notes);
     bassNoteOn(kind, notes.first(), velocity);
 }

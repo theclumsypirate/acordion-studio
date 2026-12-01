@@ -21,6 +21,8 @@
 #include <QColorDialog>
 #include <QProgressBar>
 #include <QFile>
+#include <QLockFile>
+#include <QStandardPaths>
 #include <algorithm>
 
 #ifndef ASSET_DIR
@@ -56,7 +58,13 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
     const bool modelOk = m_renderer->loadModel(QString(ASSET_DIR) + "/accordion_front.png", &modelError);
 
     QString audioError;
-    const bool audioOk = m_audio.init(QString(ASSET_DIR) + "/stradella_extended.sf2", &audioError);
+    m_soundKey = settings.value("audio/sound", "stradella").toString();
+    bool audioOk = loadSound(m_soundKey, &audioError);
+    if (!audioOk && m_soundKey != "stradella") {
+        // A missing optional SF3 must never leave the app silent.
+        m_soundKey = "stradella";
+        audioOk = loadSound(m_soundKey, &audioError);
+    }
     if (audioOk) m_audio.startLive();
 
     Fluent::Mica *root = new Fluent::Mica(this);
@@ -365,6 +373,35 @@ QWidget *MainWindow::buildSettingsPage() {
     v->setContentsMargins(0, 0, 0, 0);
     v->setSpacing(18);
 
+    Fluent::Card *sound = new Fluent::Card(page);
+    QVBoxLayout *sndv = new QVBoxLayout(sound);
+    sndv->setContentsMargins(22, 20, 22, 22);
+    sndv->setSpacing(6);
+    QLabel *sndTitle = new QLabel("Accordion sound", sound);
+    sndTitle->setObjectName("h2");
+    QLabel *sndSub = new QLabel("Samples the instrument plays through.", sound);
+    sndSub->setObjectName("sub");
+    sndv->addWidget(sndTitle);
+    sndv->addWidget(sndSub);
+    sndv->addSpacing(12);
+    QHBoxLayout *sndRow = new QHBoxLayout;
+    sndRow->setSpacing(8);
+    m_soundStradella = new Fluent::PushButton("Stradella 120", Fluent::PushButton::Subtle, sound);
+    m_soundMsBasic = new Fluent::PushButton("MS Basic \u00b7 GM 21", Fluent::PushButton::Subtle, sound);
+    connect(m_soundStradella, &QAbstractButton::clicked, this, [this]() { setSound("stradella"); });
+    connect(m_soundMsBasic, &QAbstractButton::clicked, this, [this]() { setSound("msbasic"); });
+    sndRow->addWidget(m_soundStradella);
+    sndRow->addWidget(m_soundMsBasic);
+    sndRow->addStretch(1);
+    sndv->addLayout(sndRow);
+    sndv->addSpacing(6);
+    m_soundInfo = new QLabel(sound);
+    m_soundInfo->setObjectName("sub");
+    m_soundInfo->setWordWrap(true);
+    sndv->addWidget(m_soundInfo);
+    v->addWidget(sound);
+    updateSoundButtons();
+
     Fluent::Card *look = new Fluent::Card(page);
     QVBoxLayout *lv = new QVBoxLayout(look);
     lv->setContentsMargins(22, 20, 22, 22);
@@ -452,14 +489,11 @@ QWidget *MainWindow::buildSettingsPage() {
     sessionTitle->setObjectName("h2");
     m_aboutInfo = new QLabel(session);
     m_aboutInfo->setObjectName("sub");
-    m_aboutInfo->setText(QString("Accordion model: %1\nSoundFont: %2\nBuilt with Qt %3")
-                         .arg(m_renderer->isReady() ? "loaded" : "missing")
-                         .arg(m_audio.ready() ? m_audio.soundFontName() : QString("not loaded"))
-                         .arg(QString::fromLatin1(QT_VERSION_STR)));
     m_aboutInfo->setWordWrap(true);
     sv->addWidget(sessionTitle);
     sv->addWidget(m_aboutInfo);
     v->addWidget(session);
+    updateSessionInfo();
     v->addStretch(1);
     return page;
 }
@@ -655,14 +689,88 @@ void MainWindow::exportVideo() {
                                                "MP4 video (*.mp4);;WebM video (*.webm)");
     if (out.isEmpty()) return;
     if (!QFileInfo(out).suffix().size()) out += ".mp4";
+    exportToFile(out);
+}
+
+void MainWindow::setSong(const QString &melody, const QString &bass, int bpm) {
+    if (m_melody) m_melody->setPlainText(melody.trimmed());
+    if (m_bassLine) m_bassLine->setPlainText(bass.trimmed());
+    if (m_bpm) m_bpm->setValue(bpm);
+    if (m_melody && m_bassLine)
+        m_song = Theory::parseSong(m_melody->toPlainText(), m_bassLine->toPlainText(), songBpm());
+}
+
+bool MainWindow::loadSound(const QString &key, QString *error) {
+    const bool ms = key == "msbasic";
+    const QString path = QString(ASSET_DIR) + (ms ? "/MS Basic.sf3" : "/stradella_extended.sf2");
+    if (!QFileInfo::exists(path)) {
+        if (error) *error = QString("%1 is missing from assets").arg(QFileInfo(path).fileName());
+        return false;
+    }
+    return m_audio.init(path, ms ? SoundProfile::MsBasic : SoundProfile::Stradella, error);
+}
+
+void MainWindow::updateSoundButtons() {
+    if (m_soundStradella)
+        m_soundStradella->setKind(m_soundKey == "msbasic" ? Fluent::PushButton::Subtle
+                                                          : Fluent::PushButton::Primary);
+    if (m_soundMsBasic)
+        m_soundMsBasic->setKind(m_soundKey == "msbasic" ? Fluent::PushButton::Primary
+                                                        : Fluent::PushButton::Subtle);
+    if (m_soundInfo)
+        m_soundInfo->setText(m_soundKey == "msbasic"
+            ? "MS Basic.sf3 \u00b7 bank 0, program 21 (General MIDI Accordion). The bass row plays the chord notes."
+            : "stradella_extended.sf2 \u00b7 dedicated 120-bass Stradella samples.");
+}
+
+void MainWindow::updateSessionInfo() {
+    if (!m_aboutInfo) return;
+    m_aboutInfo->setText(QString("Accordion model: %1\nSoundFont: %2\nBuilt with Qt %3")
+                         .arg(m_renderer->isReady() ? "loaded" : "missing")
+                         .arg(m_audio.ready() ? m_audio.soundFontName() : QString("not loaded"))
+                         .arg(QString::fromLatin1(QT_VERSION_STR)));
+}
+
+bool MainWindow::setSound(const QString &key) {
+    if (key != "stradella" && key != "msbasic") return false;
+    if (key == m_soundKey && m_audio.ready()) return true;
+    const bool wasPlaying = m_timer.isActive();
+    stop();
+    QString err;
+    if (!loadSound(key, &err)) {
+        setStatus("Audio: " + err, QColor(0xF5A524));
+        return false;
+    }
+    m_soundKey = key;
+    QSettings("Acordion", "Studio").setValue("audio/sound", key);
+    m_audio.startLive();
+    updateSoundButtons();
+    updateSessionInfo();
+    setStatus(QString("Ready \u00b7 %1").arg(m_audio.soundFontName()));
+    if (wasPlaying) play();
+    return true;
+}
+
+bool MainWindow::exportToFile(const QString &out) {
+    if (m_exporting || out.isEmpty()) return false;
     const bool webm = out.endsWith(".webm", Qt::CaseInsensitive);
+    // Only one export may run at a time, even when several windows are open:
+    // two encoders double the CPU load and write into the same output file.
+    const QString lockDir = QStandardPaths::writableLocation(QStandardPaths::CacheLocation);
+    QDir().mkpath(lockDir);
+    QLockFile exportLock(lockDir + "/export.lock");
+    exportLock.setStaleLockTime(60000);
+    if (!exportLock.tryLock(0)) {
+        setStatus("An export is already running", QColor(0xF5A524));
+        return false;
+    }
     m_exporting = true;
     struct ExportFlag { bool *flag; ~ExportFlag() { *flag = false; } } flag{&m_exporting};
 
     setStatus("Rendering…");
     QApplication::processEvents();
     QTemporaryDir tmp;
-    if (!tmp.isValid()) return;
+    if (!tmp.isValid()) return false;
     const int bpm = songBpm();
     const double beatSec = 60.0 / bpm;
     if (m_song.isEmpty())
@@ -671,7 +779,7 @@ void MainWindow::exportVideo() {
     m_audio.allOff();
     if (!m_audio.renderSong(m_song, bpm, tmp.path() + "/audio.wav")) {
         setStatus("Audio render failed", QColor(0xF5A524));
-        return;
+        return false;
     }
 
     // ---- fluent progress sheet -------------------------------------------
@@ -732,59 +840,36 @@ void MainWindow::exportVideo() {
     dlg.move(frameGeometry().center() - QPoint(dlg.width() / 2, dlg.height() / 2));
     QApplication::processEvents();
 
-    // ---- frames ----------------------------------------------------------
+    // ---- frames + encoder -------------------------------------------------
     const int fps = 30;
     const int frames = std::max(1, (int)(duration * fps + 0.5));
-    for (int f = 0; f < frames && !cancelled; ++f) {
-        const double t = f / (double)fps;
-        const int step = (int)(t / beatSec);
-        QSet<QString> active;
-        QSet<int> bass;
-        if (step >= 0 && step < m_song.size()) {
-            for (const QString &n : m_song[step].melody) active.insert(n);
-            QSet<QString> labels;
-            for (const QString &l : Theory::bassLabelsForNotes(m_song[step].bass)) labels.insert(l);
-            bass = bassIdsForLabels(labels);
-        }
-        m_renderer->setActiveNotes(active);
-        m_renderer->setActiveBassIds(bass);
-        m_renderer->repaint();
-        m_renderer->grabFramebuffer().save(QString("%1/frame%2.png").arg(tmp.path()).arg(f, 4, 10, QChar('0')));
-        if (f % 2 == 0 || f + 1 == frames) {
-            const int v = (int)(850.0 * (f + 1) / frames);
-            bar->setValue(v);
-            pct->setText(QString("%1%").arg(v / 10));
-            detail->setText(QString("Frame %1 of %2").arg(f + 1).arg(frames));
-            QApplication::processEvents(QEventLoop::AllEvents);
-        }
-    }
-    m_renderer->setActiveNotes({});
-    m_renderer->setActiveBassIds({});
-    if (cancelled) {
-        dlg.close();
-        QFile::remove(out);
-        setStatus("Export cancelled", QColor(0xF5A524));
-        return;
-    }
+    // Export at the resolution the artwork was drawn for, not at whatever size
+    // the window happens to have: a minimized window used to export a 52px
+    // wide video.  Both numbers are even, as the encoders require.
+    const int vw = 1600, vh = 900;
+    struct SizeGuard {
+        QWidget *w; QSize min, max;
+        ~SizeGuard() { w->setMinimumSize(min); w->setMaximumSize(max); }
+    } sizeGuard{m_renderer, m_renderer->minimumSize(), m_renderer->maximumSize()};
+    m_renderer->setMinimumSize(vw, vh);
+    m_renderer->setMaximumSize(vw, vh);
+    m_renderer->resize(vw, vh);
 
-    // ---- ffmpeg ----------------------------------------------------------
-    detail->setText("Encoding video and audio…");
-    bar->setValue(850);
-    pct->setText("85%");
-    QApplication::processEvents();
-
-    QStringList args {"-y", "-progress", "pipe:1", "-nostats",
-                      "-framerate", QString::number(fps),
-                      "-i", tmp.path() + "/frame%04d.png",
-                      "-i", tmp.path() + "/audio.wav",
-                      // libx264 and libvpx both need even frame dimensions;
-                      // the window can be an odd pixel size.
-                      "-vf", "scale=trunc(iw/2)*2:trunc(ih/2)*2"};
+    // Frames go straight into ffmpeg through a pipe instead of a temporary
+    // folder: /tmp is a tmpfs on this machine, so a full song cached several
+    // GB of PNG files in RAM and the OOM killer ended the export.
+    QStringList args{"-y", "-progress", "pipe:1", "-nostats",
+                     "-f", "rawvideo", "-pix_fmt", "rgba",
+                     "-s", QString("%1x%2").arg(vw).arg(vh),
+                     "-r", QString::number(fps), "-i", "-",
+                     "-i", tmp.path() + "/audio.wav",
+                     "-vf", "scale=trunc(iw/2)*2:trunc(ih/2)*2"};
     if (webm) {
         args << "-c:v" << "libvpx-vp9" << "-b:v" << "2M" << "-pix_fmt" << "yuv420p"
              << "-c:a" << "libopus";
     } else {
-        args << "-c:v" << "libx264" << "-pix_fmt" << "yuv420p" << "-preset" << "medium"
+        // veryfast keeps the CPU temperature down; crf 20 still looks clean.
+        args << "-c:v" << "libx264" << "-pix_fmt" << "yuv420p" << "-preset" << "veryfast"
              << "-crf" << "20" << "-c:a" << "aac" << "-b:a" << "192k"
              << "-movflags" << "+faststart";
     }
@@ -793,15 +878,16 @@ void MainWindow::exportVideo() {
     QProcess ffmpeg;
     ffmpeg.setProcessChannelMode(QProcess::MergedChannels);
     ffmpeg.start("ffmpeg", args);
-    QByteArray log;
     if (!ffmpeg.waitForStarted(8000)) {
         dlg.close();
+        QFile::remove(out);
         setStatus("ffmpeg did not start", QColor(0xF5A524));
-        return;
+        return false;
     }
-    QByteArray buf;
-    while (ffmpeg.state() != QProcess::NotRunning) {
-        if (ffmpeg.waitForReadyRead(120)) {
+    QByteArray buf, log;
+    bool writeFailed = false;
+    auto pumpOutput = [&]() {
+        if (ffmpeg.bytesAvailable() > 0) {
             const QByteArray chunk = ffmpeg.readAll();
             log += chunk;
             buf += chunk;
@@ -817,17 +903,76 @@ void MainWindow::exportVideo() {
             bar->setValue(v);
             pct->setText(QString("%1%").arg(v / 10));
         }
+    };
+    for (int f = 0; f < frames && !cancelled; ++f) {
+        const double t = f / (double)fps;
+        const int step = (int)(t / beatSec);
+        QSet<QString> active;
+        QSet<int> bass;
+        if (step >= 0 && step < m_song.size()) {
+            for (const QString &n : m_song[step].melody) active.insert(n);
+            QSet<QString> labels;
+            for (const QString &l : Theory::bassLabelsForNotes(m_song[step].bass)) labels.insert(l);
+            bass = bassIdsForLabels(labels);
+        }
+        m_renderer->setActiveNotes(active);
+        m_renderer->setActiveBassIds(bass);
+        const QImage img = m_renderer->grabFramebuffer()
+                               .scaled(vw, vh, Qt::IgnoreAspectRatio, Qt::FastTransformation)
+                               .convertToFormat(QImage::Format_RGBA8888);
+        for (int y = 0; y < img.height(); ++y) {
+            if (ffmpeg.write(reinterpret_cast<const char *>(img.constScanLine(y)),
+                             img.width() * 4) < 0) { writeFailed = true; break; }
+        }
+        // libx264 is slower than the renderer, so wait for it to drain: an
+        // unbounded queue of raw frames is what ate the RAM before.
+        int stalls = 0;
+        while (!writeFailed && ffmpeg.bytesToWrite() > 4 * 1024 * 1024
+               && ffmpeg.state() == QProcess::Running) {
+            // Never hang forever if the encoder stops consuming frames.
+            if (!ffmpeg.waitForBytesWritten(1000) && ++stalls > 60) { writeFailed = true; break; }
+        }
+        pumpOutput();
+        if (f % 2 == 0 || f + 1 == frames) {
+            const int v = (int)(850.0 * (f + 1) / frames);
+            bar->setValue(v);
+            pct->setText(QString("%1%").arg(v / 10));
+            detail->setText(QString("Frame %1 of %2").arg(f + 1).arg(frames));
+            QApplication::processEvents(QEventLoop::AllEvents);
+        }
+    }
+    m_renderer->setActiveNotes({});
+    m_renderer->setActiveBassIds({});
+    if (cancelled || writeFailed) {
+        ffmpeg.kill();
+        ffmpeg.waitForFinished(3000);
+        dlg.close();
+        QFile::remove(out);
+        setStatus(writeFailed ? "ffmpeg stopped" : "Export cancelled", QColor(0xF5A524));
+        return false;
+    }
+
+    // ---- finish the encode -----------------------------------------------
+    detail->setText("Encoding video and audio…");
+    bar->setValue(900);
+    pct->setText("90%");
+    QApplication::processEvents();
+    ffmpeg.closeWriteChannel();
+    while (ffmpeg.state() != QProcess::NotRunning) {
+        ffmpeg.waitForFinished(100);
+        pumpOutput();
         QApplication::processEvents(QEventLoop::AllEvents);
         if (cancelled) ffmpeg.kill();
     }
+    ffmpeg.waitForFinished(3000);
     const bool ok = !cancelled && ffmpeg.exitCode() == 0;
-    if (!ok && !cancelled) {
-        qWarning().noquote() << QString::fromUtf8(log.right(4000));
+    if (!ok) {
+        if (!cancelled) qWarning().noquote() << QString::fromUtf8(log.right(4000));
         QFile::remove(out);
     }
-    if (cancelled) QFile::remove(out);
     dlg.close();
     setStatus(ok ? "Exported " + QFileInfo(out).fileName()
                  : (cancelled ? "Export cancelled" : "ffmpeg failed"),
               ok ? Fluent::accent() : QColor(0xF5A524));
+    return ok;
 }

@@ -46,6 +46,10 @@ frames/
 # F3D is no longer used by the application.
 third_party/f3d/
 
+# ---- additional sample sets ----
+# The optional MS Basic SF3 is 51 MB and stays on this machine only.
+*.sf3
+
 # ---- 3D models ----
 # Only the closed accordion ships; the rest stay local.
 *.glb

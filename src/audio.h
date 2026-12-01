@@ -7,12 +7,23 @@
 
 struct FluidApi;
 
+// Which sample set the engine plays through.  Stradella uses the dedicated
+// 120-bass SoundFont; MsBasic uses the General MIDI Accordion preset (program
+// 21) from the MuseScore "MS Basic" SF3.
+enum class SoundProfile { Stradella, MsBasic };
+
 class AudioEngine {
 public:
     AudioEngine();
     ~AudioEngine();
-    bool init(const QString &soundFont, QString *error = nullptr);
+    bool init(const QString &soundFont,
+              SoundProfile profile = SoundProfile::Stradella,
+              QString *error = nullptr);
+    // Drops the current SoundFont; init() calls it before loading a new one so
+    // the settings page can switch between the two accordions at runtime.
+    void shutdown();
     bool ready() const { return m_synth != nullptr; }
+    SoundProfile profile() const { return m_profile; }
     QString soundFontName() const { return m_sfName; }
     bool startLive();
     void stopLive();
@@ -27,11 +38,13 @@ public:
                     const QString &wavPath, double tailSeconds = 2.0);
 
 private:
+    void releaseAudio();
     FluidApi *m_api = nullptr;
     void *m_settings = nullptr;
     void *m_synth = nullptr;
     void *m_stream = nullptr;
     int m_sfId = -1;
+    SoundProfile m_profile = SoundProfile::Stradella;
     QString m_sfName;
     QHash<QString, int> m_active;
     QHash<QString, int> m_bassActive;

@@ -19,6 +19,15 @@ public:
     explicit MainWindow(QWidget *parent = nullptr);
     ~MainWindow() override;
 
+    // Export the current song to an MP4/WebM file.  Also used by the headless
+    // --export mode, so the checked path is the one the Export button runs.
+    bool exportToFile(const QString &out);
+    void setSong(const QString &melody, const QString &bass, int bpm);
+    // Switches between the two accordion sounds ("stradella" / "msbasic") and
+    // remembers the choice.  Returns false when the samples cannot be loaded.
+    bool setSound(const QString &key);
+    QString soundKey() const { return m_soundKey; }
+
 protected:
     void keyPressEvent(QKeyEvent *e) override;
     void keyReleaseEvent(QKeyEvent *e) override;
@@ -42,6 +51,9 @@ private:
     QWidget *buildBassPage();
     QWidget *buildSettingsPage();
     void setStatus(const QString &text, const QColor &dot = QColor());
+    bool loadSound(const QString &key, QString *error);
+    void updateSoundButtons();
+    void updateSessionInfo();
     int songBpm() const;
     void highlightBass(const QSet<int> &ids);
     void setActiveBassIds(const QSet<int> &ids);
@@ -63,6 +75,10 @@ private:
     QLabel *m_pageTitle = nullptr;
     QLabel *m_pageSub = nullptr;
     QLabel *m_aboutInfo = nullptr;
+    QLabel *m_soundInfo = nullptr;
+    Fluent::PushButton *m_soundStradella = nullptr;
+    Fluent::PushButton *m_soundMsBasic = nullptr;
+    QString m_soundKey = "stradella";
     QList<Fluent::ColorChip *> m_chips;
     QList<Fluent::ColorChip *> m_keyChips;   // piano highlight presets
     QList<Fluent::ColorChip *> m_bassChips;  // bass highlight presets

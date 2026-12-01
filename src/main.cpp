@@ -25,6 +25,34 @@ static QString readText(const QString &path) {
 
 int main(int argc, char *argv[]) {
     QCoreApplication::setApplicationName("Acordion Studio");
+
+    // Headless export: runs the same encoder path as the Export button, so it
+    // can be checked from a terminal without capturing the GUI.
+    QString exportOut, songFile, exportSound;
+    int exportBpm = 120;
+    for (int i = 1; i < argc; ++i) {
+        const QString a = argv[i];
+        if (a == "--export" && i + 1 < argc) exportOut = argv[++i];
+        else if (a == "--song" && i + 1 < argc) songFile = argv[++i];
+        else if (a == "--bpm" && i + 1 < argc) exportBpm = QString(argv[++i]).toInt();
+        else if (a == "--sound" && i + 1 < argc) exportSound = argv[++i];
+    }
+    if (!exportOut.isEmpty()) {
+        QApplication app(argc, argv);
+        QString melody, bass;
+        for (const QString &l : readText(songFile).split('\n')) {
+            if (l.startsWith("Melody:")) melody += l.mid(l.indexOf(':') + 1) + '\n';
+            else if (l.startsWith("Bass:")) bass += l.mid(l.indexOf(':') + 1) + '\n';
+        }
+        MainWindow w;
+        if (!exportSound.isEmpty() && !w.setSound(exportSound)) {
+            qWarning() << "unknown or unavailable sound:" << exportSound;
+            return 2;
+        }
+        w.setSong(melody, bass, exportBpm);
+        return w.exportToFile(exportOut) ? 0 : 1;
+    }
+
     bool cli = false;
     for (int i = 1; i < argc; ++i) if (QString(argv[i]) == "--cli") cli = true;
     
@@ -71,7 +99,7 @@ int main(int argc, char *argv[]) {
         }
         AudioEngine audio;
         QString audioErr;
-        if (!audio.init(QString(ASSET_DIR) + "/stradella_extended.sf2", &audioErr))
+        if (!audio.init(QString(ASSET_DIR) + "/stradella_extended.sf2", SoundProfile::Stradella, &audioErr))
             qWarning() << "audio:" << audioErr;
         QString text = readText(songFile);
         QStringList lines = text.split('\n');
