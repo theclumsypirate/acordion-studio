@@ -29,6 +29,7 @@ add_executable(acordeon-qt
   src/audio.cpp
   src/mainwindow.cpp
   src/renderer.cpp
+  src/fluent/fluent.cpp
 )
 target_include_directories(acordeon-qt PRIVATE src ${PORTAUDIO_INCLUDE_DIR})
 target_compile_definitions(acordeon-qt PRIVATE ASSET_DIR="${CMAKE_CURRENT_SOURCE_DIR}/assets")

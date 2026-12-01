@@ -9,6 +9,10 @@
 #include "renderer.h"
 #include "audio.h"
 #include "theory.h"
+#include "fluent/fluent.h"
+
+class QStackedWidget;
+class QSlider;
 
 class MainWindow : public QMainWindow {
     Q_OBJECT
@@ -26,16 +30,38 @@ private slots:
     void exportVideo();
     void tick();
     void bassClicked(int id);
+    void showPage(int index);
+    void setDarkTheme(bool dark);
+    void pickAccent(const QColor &color);
 
 private:
+    QWidget *buildSidebar();
+    QWidget *buildHeader();
+    QWidget *buildPerformPage();
+    QWidget *buildBassPage();
+    QWidget *buildSettingsPage();
+    void setStatus(const QString &text, const QColor &dot = QColor());
+    void highlightBass(const QSet<QString> &labels);
+
     Renderer *m_renderer = nullptr;
     AudioEngine m_audio;
     QPlainTextEdit *m_melody = nullptr;
     QPlainTextEdit *m_bassLine = nullptr;
     QSpinBox *m_bpm = nullptr;
-    QPushButton *m_play = nullptr;
-    QPushButton *m_bellows = nullptr;
-    QLabel *m_status = nullptr;
+    QSlider *m_bpmSlider = nullptr;
+    Fluent::PushButton *m_play = nullptr;
+    Fluent::PushButton *m_stop = nullptr;
+    Fluent::PushButton *m_export = nullptr;
+    Fluent::Badge *m_statusBadge = nullptr;
+    Fluent::ToggleSwitch *m_darkSwitch = nullptr;
+    Fluent::NavButton *m_nav[3] = {nullptr, nullptr, nullptr};
+    Fluent::Card *m_stage = nullptr;
+    QStackedWidget *m_pages = nullptr;
+    QLabel *m_pageTitle = nullptr;
+    QLabel *m_pageSub = nullptr;
+    QLabel *m_aboutInfo = nullptr;
+    QList<Fluent::ColorChip *> m_chips;
+    QList<QPushButton *> m_bassButtons;
     QTimer m_timer;
     QVector<Theory::SongEvent> m_song;
     int m_step = 0;

@@ -7,12 +7,17 @@
 #include <QGridLayout>
 #include <QKeyEvent>
 #include <QFileDialog>
-#include <QMenuBar>
-#include <QAction>
+#include <QFileInfo>
 #include <QProcess>
 #include <QDir>
 #include <QTemporaryDir>
 #include <QElapsedTimer>
+#include <QStackedWidget>
+#include <QSlider>
+#include <QSettings>
+#include <QShortcut>
+#include <QFrame>
+#include <QKeySequence>
 #include <algorithm>
 
 #ifndef ASSET_DIR
@@ -24,85 +29,437 @@
 #include "theory.h"
 
 MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
-    setWindowTitle("Acordion Studio");
-    resize(1600, 1000);
-    
-    // Setup menubar
-    QMenu *fileMenu = menuBar()->addMenu("&File");
-    QAction *exportAction = fileMenu->addAction("&Export Video...");
-    connect(exportAction, &QAction::triggered, this, &MainWindow::exportVideo);
-    QAction *quitAction = fileMenu->addAction("Quit");
-    connect(quitAction, &QAction::triggered, qApp, &QApplication::quit);
-    
-    QString err, modelError;
+    setWindowTitle("Acordeon Studio");
+    resize(1560, 960);
+    setMinimumSize(1180, 720);
+
+    QSettings settings("Acordeon", "Studio");
+    const bool dark = settings.value("appearance/dark", true).toBool();
+    const QString accentHex = settings.value("appearance/accent", "#4F9DFF").toString();
+
+    Fluent::install(qApp, dark);
+    Fluent::setAccent(QColor(accentHex));
+
+    QString modelError;
     m_renderer = new Renderer(this);
-    if (!m_renderer->loadModel(QString(ASSET_DIR) + "/accordion_front.png", &modelError))
-        err = modelError;
-    QString audioError;
-    // m_audio.loadSamples removed - SF2 only (using built-in SF2 synthesis)
-    // m_audio.startLive removed - SF2 only (using real-time synthesis disabled)
+    const bool modelOk = m_renderer->loadModel(QString(ASSET_DIR) + "/accordion_front.png", &modelError);
 
-    QWidget *central = new QWidget(this);
-    QHBoxLayout *root = new QHBoxLayout(central);
-    root->addWidget(m_renderer, 1);
-    setCentralWidget(central);
+    Fluent::Mica *root = new Fluent::Mica(this);
+    setCentralWidget(root);
+    QHBoxLayout *row = new QHBoxLayout(root);
+    row->setContentsMargins(0, 0, 0, 0);
+    row->setSpacing(0);
+    row->addWidget(buildSidebar());
 
-    QWidget *panel = new QWidget(this);
-    QVBoxLayout *v = new QVBoxLayout(panel);
-    m_melody = new QPlainTextEdit(panel);
-    m_melody->setPlainText("do mi sol do5 | mi sol do5 re mi re do");
-    m_melody->setMaximumHeight(90);
-    m_bassLine = new QPlainTextEdit(panel);
-    m_bassLine->setPlainText("C  -  G  C  | -  G C G C");
-    m_bassLine->setMaximumHeight(90);
-    v->addWidget(new QLabel("Melody:", panel));
-    v->addWidget(m_melody);
-    v->addWidget(new QLabel("Bass:", panel));
-    v->addWidget(m_bassLine);
+    QFrame *divider = new QFrame(root);
+    divider->setObjectName("divider");
+    divider->setFixedWidth(1);
+    row->addWidget(divider);
 
-    QScrollArea *scroll = new QScrollArea(panel);
-    QWidget *gridWidget = new QWidget(scroll);
-    QGridLayout *grid = new QGridLayout(gridWidget);
+    QWidget *content = new QWidget(root);
+    QVBoxLayout *cv = new QVBoxLayout(content);
+    cv->setContentsMargins(30, 24, 30, 24);
+    cv->setSpacing(18);
+    cv->addWidget(buildHeader());
 
-    // Show ALL 120 stradella labels (bass + chords), not filtered to just 20 bass
-    QStringList allLabels = Theory::stradellaLabels();
-    // NO FILTER - show all labels including bass AND chords
-    m_bassLabels = allLabels;
-    for (int i = 0; i < allLabels.size(); ++i) {
-        QStringList notes;
-        QString lab = allLabels[i];
-        if (lab.endsWith('2')) {
-            // Bass button: note is the root without the "2"
-            notes << lab.left(lab.size()-1);
-        }
-        // For chord buttons, notes stays empty - they're just labels
-        m_bassMap[i] = notes;
-        QPushButton *b = new QPushButton(lab, gridWidget);
-        b->setFixedSize(50, 28);
-        grid->addWidget(b, i % 6, i / 6);
-        connect(b, &QPushButton::clicked, this, [this, i]() { bassClicked(i); });
+    m_pages = new QStackedWidget(content);
+    m_pages->addWidget(buildPerformPage());
+    m_pages->addWidget(buildBassPage());
+    m_pages->addWidget(buildSettingsPage());
+    cv->addWidget(m_pages, 1);
+    row->addWidget(content, 1);
+
+    connect(&m_timer, &QTimer::timeout, this, &MainWindow::tick);
+    connect(m_play, &QAbstractButton::clicked, this, &MainWindow::play);
+    connect(m_stop, &QAbstractButton::clicked, this, &MainWindow::stop);
+
+    QShortcut *exportSc = new QShortcut(QKeySequence("Ctrl+E"), this);
+    connect(exportSc, &QShortcut::activated, this, &MainWindow::exportVideo);
+    QShortcut *quitSc = new QShortcut(QKeySequence("Ctrl+Q"), this);
+    connect(quitSc, &QShortcut::activated, qApp, &QApplication::quit);
+
+    showPage(0);
+    if (modelOk)
+        setStatus(QString("Ready \u00b7 %1 samples").arg(m_audio.sampleCount()));
+    else
+        setStatus("Model: " + modelError, QColor(0xF5A524));
+}
+
+QWidget *MainWindow::buildSidebar() {
+    QWidget *side = new QWidget(this);
+    side->setFixedWidth(250);
+    QVBoxLayout *v = new QVBoxLayout(side);
+    v->setContentsMargins(18, 24, 18, 20);
+    v->setSpacing(8);
+
+    QHBoxLayout *brand = new QHBoxLayout;
+    brand->setSpacing(12);
+    QLabel *logo = new QLabel("A", side);
+    logo->setObjectName("logo");
+    logo->setAlignment(Qt::AlignCenter);
+    logo->setFixedSize(38, 38);
+    brand->addWidget(logo);
+
+    QVBoxLayout *names = new QVBoxLayout;
+    names->setSpacing(1);
+    QLabel *title = new QLabel("Acordeon", side);
+    title->setObjectName("brand");
+    QLabel *tag = new QLabel("STUDIO", side);
+    tag->setObjectName("brandSub");
+    names->addWidget(title);
+    names->addWidget(tag);
+    brand->addLayout(names);
+    brand->addStretch(1);
+    v->addLayout(brand);
+    v->addSpacing(28);
+
+    QLabel *navLabel = new QLabel("WORKSPACE", side);
+    navLabel->setObjectName("field");
+    v->addWidget(navLabel);
+    v->addSpacing(4);
+
+    m_nav[0] = new Fluent::NavButton(Fluent::Glyph::Play, "Perform", side);
+    m_nav[1] = new Fluent::NavButton(Fluent::Glyph::Grid, "Bass chart", side);
+    m_nav[2] = new Fluent::NavButton(Fluent::Glyph::Gear, "Appearance", side);
+    for (int i = 0; i < 3; ++i) {
+        v->addWidget(m_nav[i]);
+        connect(m_nav[i], &QAbstractButton::clicked, this, [this, i]() { showPage(i); });
     }
-    gridWidget->setLayout(grid);
-    scroll->setWidget(gridWidget);
-    v->addWidget(scroll);
+    v->addStretch(1);
 
-    m_play = new QPushButton("Play", panel);
-    QPushButton *stopBtn = new QPushButton("Stop", panel);
-    m_bpm = new QSpinBox(panel);
+    QHBoxLayout *themeRow = new QHBoxLayout;
+    themeRow->setSpacing(10);
+    QLabel *themeText = new QLabel(Fluent::isDark() ? "Dark theme" : "Light theme", side);
+    themeText->setObjectName("sub");
+    m_darkSwitch = new Fluent::ToggleSwitch(side);
+    m_darkSwitch->setChecked(Fluent::isDark());
+    connect(m_darkSwitch, &QAbstractButton::toggled, this, &MainWindow::setDarkTheme);
+    connect(m_darkSwitch, &QAbstractButton::toggled, themeText, [themeText](bool on) {
+        themeText->setText(on ? "Dark theme" : "Light theme");
+    });
+    themeRow->addWidget(themeText);
+    themeRow->addStretch(1);
+    themeRow->addWidget(m_darkSwitch);
+    v->addLayout(themeRow);
+
+    QLabel *version = new QLabel("Stradella 120 \u00b7 v1.0", side);
+    version->setObjectName("field");
+    v->addWidget(version);
+    return side;
+}
+
+QWidget *MainWindow::buildHeader() {
+    QWidget *head = new QWidget(this);
+    QHBoxLayout *h = new QHBoxLayout(head);
+    h->setContentsMargins(0, 0, 0, 0);
+    h->setSpacing(16);
+
+    QVBoxLayout *titles = new QVBoxLayout;
+    titles->setSpacing(2);
+    m_pageTitle = new QLabel("Perform", head);
+    m_pageTitle->setObjectName("h1");
+    m_pageSub = new QLabel(head);
+    m_pageSub->setObjectName("sub");
+    titles->addWidget(m_pageTitle);
+    titles->addWidget(m_pageSub);
+    h->addLayout(titles);
+    h->addStretch(1);
+
+    m_statusBadge = new Fluent::Badge("Ready", head);
+    h->addWidget(m_statusBadge, 0, Qt::AlignVCenter);
+
+    m_export = new Fluent::PushButton("Export video", Fluent::PushButton::Primary, head);
+    m_export->setGlyph(Fluent::Glyph::Download);
+    m_export->setToolTip("Render the song to a WebM video (Ctrl+E)");
+    connect(m_export, &QAbstractButton::clicked, this, &MainWindow::exportVideo);
+    h->addWidget(m_export, 0, Qt::AlignVCenter);
+    return head;
+}
+
+QWidget *MainWindow::buildPerformPage() {
+    QWidget *page = new QWidget(this);
+    QHBoxLayout *h = new QHBoxLayout(page);
+    h->setContentsMargins(0, 0, 0, 0);
+    h->setSpacing(18);
+
+    m_stage = new Fluent::Card(page);
+    m_stage->setStrongShadow(true);
+    QVBoxLayout *sv = new QVBoxLayout(m_stage);
+    sv->setContentsMargins(14, 14, 14, 14);
+    sv->setSpacing(0);
+    Fluent::AspectBox *stageBox = new Fluent::AspectBox(m_stage);
+    m_renderer->setParent(stageBox);
+    stageBox->setAspect(16.0 / 9.0);
+    stageBox->setRadius(10);
+    stageBox->setContent(m_renderer);
+    sv->addWidget(stageBox, 1);
+    h->addWidget(m_stage, 1);
+
+    QWidget *rail = new QWidget(page);
+    rail->setFixedWidth(396);
+    QVBoxLayout *rv = new QVBoxLayout(rail);
+    rv->setContentsMargins(0, 0, 0, 0);
+    rv->setSpacing(18);
+
+    Fluent::Card *song = new Fluent::Card(rail);
+    QVBoxLayout *s = new QVBoxLayout(song);
+    s->setContentsMargins(20, 18, 20, 18);
+    s->setSpacing(8);
+    QLabel *songTitle = new QLabel("Song", song);
+    songTitle->setObjectName("h2");
+    s->addWidget(songTitle);
+    s->addSpacing(2);
+    QLabel *melLabel = new QLabel("MELODY", song);
+    melLabel->setObjectName("field");
+    s->addWidget(melLabel);
+    m_melody = new QPlainTextEdit(song);
+    m_melody->setPlainText("do mi sol do5 | mi sol do5 re mi re do");
+    m_melody->setFixedHeight(74);
+    m_melody->setPlaceholderText("do re mi fa sol la si");
+    s->addWidget(m_melody);
+    s->addSpacing(6);
+    QLabel *bassLabel = new QLabel("BASS", song);
+    bassLabel->setObjectName("field");
+    s->addWidget(bassLabel);
+    m_bassLine = new QPlainTextEdit(song);
+    m_bassLine->setPlainText("C  -  G  C  | -  G C G C");
+    m_bassLine->setFixedHeight(74);
+    m_bassLine->setPlaceholderText("C G Am F");
+    s->addWidget(m_bassLine);
+    s->addStretch(1);
+    rv->addWidget(song, 1);
+
+    Fluent::Card *transport = new Fluent::Card(rail);
+    QVBoxLayout *t = new QVBoxLayout(transport);
+    t->setContentsMargins(20, 18, 20, 18);
+    t->setSpacing(12);
+    QLabel *transTitle = new QLabel("Transport", transport);
+    transTitle->setObjectName("h2");
+    t->addWidget(transTitle);
+
+    QHBoxLayout *buttons = new QHBoxLayout;
+    buttons->setSpacing(10);
+    m_play = new Fluent::PushButton("Play", Fluent::PushButton::Primary, transport);
+    m_play->setGlyph(Fluent::Glyph::Play);
+    m_play->setMinimumWidth(120);
+    m_stop = new Fluent::PushButton("Stop", Fluent::PushButton::Subtle, transport);
+    m_stop->setGlyph(Fluent::Glyph::Stop);
+    m_stop->setMinimumWidth(110);
+    buttons->addWidget(m_play);
+    buttons->addWidget(m_stop);
+    buttons->addStretch(1);
+    t->addLayout(buttons);
+
+    QLabel *tempoLabel = new QLabel("TEMPO", transport);
+    tempoLabel->setObjectName("field");
+    t->addWidget(tempoLabel);
+
+    QHBoxLayout *tempo = new QHBoxLayout;
+    tempo->setSpacing(12);
+    m_bpm = new QSpinBox(transport);
     m_bpm->setRange(40, 240);
     m_bpm->setValue(120);
-    m_status = new QLabel(panel);
-    v->addWidget(new QLabel("BPM:", panel));
-    v->addWidget(m_bpm);
-    v->addWidget(m_status);
-    v->addWidget(m_play);
-    v->addWidget(stopBtn);
+    m_bpm->setFixedWidth(86);
+    m_bpm->setAlignment(Qt::AlignCenter);
+    m_bpmSlider = new QSlider(Qt::Horizontal, transport);
+    m_bpmSlider->setRange(40, 240);
+    m_bpmSlider->setValue(120);
+    m_bpmSlider->setPageStep(4);
+    QLabel *bpmUnit = new QLabel("BPM", transport);
+    bpmUnit->setObjectName("sub");
+    tempo->addWidget(m_bpm);
+    tempo->addWidget(m_bpmSlider, 1);
+    tempo->addWidget(bpmUnit);
+    t->addLayout(tempo);
 
-    connect(m_play, &QPushButton::clicked, this, &MainWindow::play);
-    connect(stopBtn, &QPushButton::clicked, this, &MainWindow::stop);
-    connect(&m_timer, &QTimer::timeout, this, &MainWindow::tick);
-    if (!err.isEmpty()) err += " | ";
-    m_status->setText(err + QString("Samples: %1 | ready").arg(m_audio.sampleCount()));
+    QLabel *hint = new QLabel("Space stops \u00b7 Z\u2013M and Q\u2013U play notes", transport);
+    hint->setObjectName("field");
+    t->addWidget(hint);
+    rv->addWidget(transport);
+
+    connect(m_bpm, &QSpinBox::valueChanged, this, [this](int value) {
+        if (m_bpmSlider && m_bpmSlider->value() != value) m_bpmSlider->setValue(value);
+    });
+    connect(m_bpmSlider, &QSlider::valueChanged, this, [this](int value) {
+        if (m_bpm && m_bpm->value() != value) m_bpm->setValue(value);
+    });
+
+    h->addWidget(rail);
+    return page;
+}
+
+QWidget *MainWindow::buildBassPage() {
+    QWidget *page = new QWidget(this);
+    QVBoxLayout *v = new QVBoxLayout(page);
+    v->setContentsMargins(0, 0, 0, 0);
+
+    Fluent::Card *card = new Fluent::Card(page);
+    QVBoxLayout *cv = new QVBoxLayout(card);
+    cv->setContentsMargins(22, 20, 22, 20);
+    cv->setSpacing(10);
+    QLabel *title = new QLabel("Stradella bass", card);
+    title->setObjectName("h2");
+    QLabel *sub = new QLabel("All 120 buttons \u00b7 click one to hear it and light it up", card);
+    sub->setObjectName("sub");
+    cv->addWidget(title);
+    cv->addWidget(sub);
+    cv->addSpacing(8);
+
+    QScrollArea *scroll = new QScrollArea(card);
+    scroll->setWidgetResizable(true);
+    scroll->setFrameShape(QFrame::NoFrame);
+    scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    QWidget *canvas = new QWidget(scroll);
+    canvas->setObjectName("bassCanvas");
+    QGridLayout *grid = new QGridLayout(canvas);
+    grid->setContentsMargins(0, 0, 0, 0);
+    grid->setHorizontalSpacing(6);
+    grid->setVerticalSpacing(8);
+
+    static const QStringList kinds = {"dim", "min", "maj", "7", "min7", "bass"};
+    static const QStringList kindNames = {"Diminished", "Minor", "Major", "7th", "Minor 7th", "Bass"};
+    static const QStringList roots = {"C", "G", "D", "A", "E", "B", "F#", "C#", "G#", "D#",
+                                      "A#", "F", "C", "G", "D", "A", "E", "B", "F#", "C#"};
+    m_bassLabels = Theory::stradellaLabels();
+    for (int row = 0; row < kinds.size(); ++row) {
+        QLabel *rowLabel = new QLabel(kindNames[row], canvas);
+        rowLabel->setObjectName("field");
+        rowLabel->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
+        rowLabel->setFixedWidth(84);
+        grid->addWidget(rowLabel, row, 0);
+        for (int col = 0; col < roots.size(); ++col) {
+            const int index = row * roots.size() + col;
+            QPushButton *b = new QPushButton(roots[col], canvas);
+            b->setObjectName("bassButton");
+            b->setProperty("kind", kinds[row] == "bass" ? "bass" : "chord");
+            b->setFixedSize(56, 32);
+            b->setCheckable(true);
+            b->setCursor(Qt::PointingHandCursor);
+            b->setFocusPolicy(Qt::NoFocus);
+            b->setToolTip(m_bassLabels.value(index));
+            m_bassMap[index] = kinds[row] == "bass" ? QStringList{roots[col]} : QStringList();
+            connect(b, &QPushButton::clicked, this, [this, index]() { bassClicked(index); });
+            m_bassButtons.append(b);
+            grid->addWidget(b, row, col + 1);
+        }
+    }
+    grid->setColumnStretch(roots.size() + 1, 1);
+    scroll->setWidget(canvas);
+    cv->addWidget(scroll, 1);
+
+    QLabel *legend = new QLabel("Bass row plays a single note \u00b7 chord rows light the matching button", card);
+    legend->setObjectName("field");
+    cv->addWidget(legend);
+
+    v->addWidget(card);
+    return page;
+}
+
+QWidget *MainWindow::buildSettingsPage() {
+    QWidget *page = new QWidget(this);
+    QVBoxLayout *v = new QVBoxLayout(page);
+    v->setContentsMargins(0, 0, 0, 0);
+    v->setSpacing(18);
+
+    Fluent::Card *look = new Fluent::Card(page);
+    QVBoxLayout *lv = new QVBoxLayout(look);
+    lv->setContentsMargins(22, 20, 22, 22);
+    lv->setSpacing(6);
+    QLabel *lookTitle = new QLabel("Accent colour", look);
+    lookTitle->setObjectName("h2");
+    QLabel *lookSub = new QLabel("Tints buttons, active bass keys and the background blooms.", look);
+    lookSub->setObjectName("sub");
+    lv->addWidget(lookTitle);
+    lv->addWidget(lookSub);
+    lv->addSpacing(12);
+    QHBoxLayout *chips = new QHBoxLayout;
+    chips->setSpacing(8);
+    const QList<QPair<QString, QString>> accents = {
+        {"Blue", "#4F9DFF"}, {"Teal", "#2FD6C3"}, {"Violet", "#A78BFA"}, {"Amber", "#F5A524"}};
+    for (const QPair<QString, QString> &a : accents) {
+        Fluent::ColorChip *chip = new Fluent::ColorChip(QColor(a.second), look);
+        chip->setToolTip(a.first);
+        chip->setSelected(Fluent::accent().name().compare(a.second, Qt::CaseInsensitive) == 0);
+        connect(chip, &QAbstractButton::clicked, this, [this, chip]() { pickAccent(chip->color()); });
+        m_chips.append(chip);
+        chips->addWidget(chip);
+    }
+    chips->addStretch(1);
+    lv->addLayout(chips);
+    v->addWidget(look);
+
+    Fluent::Card *session = new Fluent::Card(page);
+    QVBoxLayout *sv = new QVBoxLayout(session);
+    sv->setContentsMargins(22, 20, 22, 22);
+    sv->setSpacing(6);
+    QLabel *sessionTitle = new QLabel("Session", session);
+    sessionTitle->setObjectName("h2");
+    m_aboutInfo = new QLabel(session);
+    m_aboutInfo->setObjectName("sub");
+    m_aboutInfo->setText(QString("Accordion model: %1\nSamples loaded: %2\nBuilt with Qt %3")
+                         .arg(m_renderer->isReady() ? "loaded" : "missing")
+                         .arg(m_audio.sampleCount())
+                         .arg(QString::fromLatin1(QT_VERSION_STR)));
+    m_aboutInfo->setWordWrap(true);
+    sv->addWidget(sessionTitle);
+    sv->addWidget(m_aboutInfo);
+    v->addWidget(session);
+    v->addStretch(1);
+    return page;
+}
+
+void MainWindow::showPage(int index) {
+    if (!m_pages || index < 0 || index >= m_pages->count()) return;
+    m_pages->setCurrentIndex(index);
+    for (int i = 0; i < 3; ++i)
+        if (m_nav[i]) m_nav[i]->setSelected(i == index);
+    static const char *titles[3] = {"Perform", "Bass chart", "Appearance"};
+    static const char *subs[3] = {
+        "Play the song and watch every key light up in real time",
+        "All 120 Stradella buttons \u2014 click one to hear it",
+        "Theme, accent colour and session details"};
+    if (m_pageTitle) m_pageTitle->setText(titles[index]);
+    if (m_pageSub) m_pageSub->setText(subs[index]);
+}
+
+void MainWindow::setDarkTheme(bool dark) {
+    Fluent::setDark(dark);
+    if (m_darkSwitch && m_darkSwitch->isChecked() != dark) {
+        m_darkSwitch->blockSignals(true);
+        m_darkSwitch->setChecked(dark);
+        m_darkSwitch->blockSignals(false);
+    }
+    QSettings("Acordeon", "Studio").setValue("appearance/dark", dark);
+    if (m_renderer) m_renderer->update();
+    update();
+}
+
+void MainWindow::pickAccent(const QColor &color) {
+    Fluent::setAccent(color);
+    for (Fluent::ColorChip *chip : m_chips)
+        chip->setSelected(chip->color().rgb() == color.rgb());
+    QSettings("Acordeon", "Studio").setValue("appearance/accent", color.name());
+    if (m_statusBadge) m_statusBadge->setDotColor(Fluent::accent());
+    if (m_renderer) m_renderer->update();
+    update();
+}
+
+void MainWindow::setStatus(const QString &text, const QColor &dot) {
+    if (!m_statusBadge) return;
+    m_statusBadge->setText(text);
+    m_statusBadge->setDotColor(dot.isValid() ? dot : Fluent::accent());
+}
+
+void MainWindow::highlightBass(const QSet<QString> &labels) {
+    for (int i = 0; i < m_bassButtons.size(); ++i) {
+        QPushButton *b = m_bassButtons[i];
+        if (!b) continue;
+        const bool on = labels.contains(m_bassLabels.value(i));
+        if (b->isChecked() == on) continue;
+        b->blockSignals(true);
+        b->setChecked(on);
+        b->blockSignals(false);
+    }
 }
 
 MainWindow::~MainWindow() { m_audio.stopLive(); }
@@ -141,12 +498,15 @@ void MainWindow::stop() {
     m_audio.allOff();
     m_renderer->setActiveNotes({});
     m_renderer->setActiveBass({});
-    m_status->setText("Stopped");
+    highlightBass({});
+    setStatus("Stopped");
 }
 
 void MainWindow::bassClicked(int id) {
-    // Highlight the clicked bass/chord label
-    m_renderer->setActiveBass({m_bassLabels.value(id)});
+    const QString label = m_bassLabels.value(id);
+    // Highlight the clicked bass/chord label on the model and in the chart
+    m_renderer->setActiveBass({label});
+    highlightBass({label});
     // Play the note if this is a bass button (ends with "2")
     QStringList notes = m_bassMap.value(id);
     if (!notes.isEmpty()) {
@@ -154,7 +514,10 @@ void MainWindow::bassClicked(int id) {
         QTimer::singleShot(450, this, [this, notes]() {
             m_audio.noteOff(notes.first());
             m_renderer->setActiveBass({});
+            highlightBass({});
         });
+    } else {
+        QTimer::singleShot(450, this, [this]() { highlightBass({}); });
     }
 }
 
@@ -163,7 +526,7 @@ void MainWindow::play() {
     m_song = Theory::parseSong(m_melody->toPlainText(), m_bassLine->toPlainText());
     m_step = 0;
     m_timer.start(60000 / m_bpm->value());
-    m_status->setText("Playing…");
+    setStatus("Playing…");
 }
 
 void MainWindow::tick() {
@@ -178,8 +541,12 @@ void MainWindow::tick() {
     QSet<QString> bassButtons;
     for (const QString &l : Theory::bassLabelsForNotes(e.bass)) bassButtons.insert(l);
     m_renderer->setActiveBass(bassButtons);
+    highlightBass(bassButtons);
     QTimer::singleShot((int)(60000 / m_bpm->value() * 0.85), this, [this]() {
-        m_audio.allOff(); this->m_renderer->setActiveNotes({}); this->m_renderer->setActiveBass({});
+        m_audio.allOff();
+        this->m_renderer->setActiveNotes({});
+        this->m_renderer->setActiveBass({});
+        highlightBass({});
     });
     ++m_step;
 }
@@ -187,7 +554,7 @@ void MainWindow::tick() {
 void MainWindow::exportVideo() {
     QString out = QFileDialog::getSaveFileName(this, "Export WebM", "accordion.webm", "WebM (*.webm)");
     if (out.isEmpty()) return;
-    m_status->setText("Rendering…");
+    setStatus("Rendering…");
     QApplication::processEvents();
     QTemporaryDir tmp;
     if (!tmp.isValid()) return;
@@ -213,5 +580,6 @@ void MainWindow::exportVideo() {
                       "-c:a", "libopus", out};
     ffmpeg.start("ffmpeg", args);
     ffmpeg.waitForFinished(-1);
-    m_status->setText(ffmpeg.exitCode() == 0 ? "Exported " + out : "ffmpeg failed");
+    setStatus(ffmpeg.exitCode() == 0 ? "Exported " + QFileInfo(out).fileName() : "ffmpeg failed",
+              ffmpeg.exitCode() == 0 ? Fluent::accent() : QColor(0xF5A524));
 }
