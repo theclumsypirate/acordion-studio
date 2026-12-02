@@ -621,7 +621,7 @@ QWidget *MainWindow::buildSettingsPage() {
     mv->setSpacing(6);
     QLabel *midiTitle = new QLabel("MIDI files", midiCard);
     midiTitle->setObjectName("h2");
-    QLabel *midiSub = new QLabel("An optional, easier arrangement for piano pieces.", midiCard);
+    QLabel *midiSub = new QLabel("Optional, experimental: a simpler way to play a piano file.", midiCard);
     midiSub->setObjectName("sub");
     mv->addWidget(midiTitle);
     mv->addWidget(midiSub);
@@ -630,10 +630,12 @@ QWidget *MainWindow::buildSettingsPage() {
     midiRow->setSpacing(16);
     QVBoxLayout *midiText = new QVBoxLayout;
     midiText->setSpacing(2);
-    QLabel *arrangeName = new QLabel("Arrange for the accordion", midiCard);
-    QLabel *arrangeHint = new QLabel("Plays the melody alone in the right hand and the chords as "
-                                     "Stradella buttons close to each other, in the key found in "
-                                     "the file. Off, the file plays exactly as written.",
+    QLabel *arrangeName = new QLabel("Arrange for the accordion \u00b7 experimental", midiCard);
+    QLabel *arrangeHint = new QLabel("Still being tuned: the result depends on the piece and may "
+                                     "differ from what an accordionist would choose. It plays the "
+                                     "melody alone in the right hand and the chords as Stradella "
+                                     "buttons close to each other, in the key found in the file. "
+                                     "Off, the file plays exactly as written.",
                                      midiCard);
     arrangeHint->setObjectName("sub");
     arrangeHint->setWordWrap(true);

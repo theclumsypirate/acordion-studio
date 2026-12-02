@@ -23,7 +23,11 @@ file is split at middle C (MIDI 60):
 Each file plays at its own speed, note by note, so the rhythm is the one that
 was written, tempo changes and rubato included. Nothing is quantised to beats.
 
-## The optional arrangement
+## The optional, experimental arrangement
+
+This arrangement is marked experimental in the settings: it is still being
+tuned, and on some pieces it can differ from what an accordionist would
+choose. It is off by default and changes nothing until it is switched on.
 
 A piano piece often asks for three hands on an accordion: the same hand holds
 a chord and carries the melody over it. **Settings > MIDI files > Arrange for
