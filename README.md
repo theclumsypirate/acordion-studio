@@ -34,19 +34,9 @@ Bass: Cmaj Gmaj Cmaj Gmaj Cmaj Gmaj Cmaj Gmaj Cmaj Gmaj Cmaj Gmaj Cmaj Gmaj Cmaj
 
 
 
-## Run the GUI
+## Install it from here
 
-Dependencies: a C++17 compiler, CMake, Qt 6 (Core, Gui, Widgets, OpenGL),
-PortAudio, OpenCV, EGL/GL development files, the FluidSynth runtime
-(`libfluidsynth.so.3`) and FFmpeg on `PATH` for video export.
-
-```bash
-sudo apt install build-essential cmake qt6-base-dev portaudio19-dev libportaudio2 \
-                 libopencv-dev libegl-dev libgl-dev libfluidsynth3 ffmpeg
-cmake -B build
-cmake --build build -j
-./build/acordion-qt          # or: tools/run-gui.sh
-```
+Grab the latest AppImage from [GitHub Releases](https://github.com/theclumsypirate/acordion-studio/releases/latest)
 
 ## Sounds
 
