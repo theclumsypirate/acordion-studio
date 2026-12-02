@@ -67,6 +67,11 @@ private:
     void drawWhiteKey(QPainter &p, const QPolygonF &poly) const;
     // The artwork at the widget size, cached for the key masks above.
     const QImage &scaledArt() const;
+    // Raster masks, so the white layer can be cut by what is drawn rather than
+    // by a polygon: a path subtraction leaves a sliver along a shared edge, and
+    // the grey tip of a sharp lies outside its own outline.
+    const QImage &blackMask() const; // every black key that is not pressed, grown 1 px
+    const QImage &brightMask() const; // the light parts of the artwork
 
     QImage m_baseImg;
     // The same artwork with the grey wall removed. It is only drawn when a
@@ -84,6 +89,11 @@ private:
     QVector<QPolygonF> m_bassPolyById;
     mutable QImage m_artScaled;
     mutable QSize m_artScaledSize{-1, -1};
+    mutable QImage m_blackMask;
+    mutable QSize m_blackMaskSize{-1, -1};
+    mutable QSet<QString> m_blackMaskPressed;
+    mutable QImage m_brightMask;
+    mutable QSize m_brightMaskSize{-1, -1};
     QSet<QString> m_activeNotes;
     QSet<int> m_activeBass;
     QColor m_keyColor{90, 180, 255};    // light blue, piano keys

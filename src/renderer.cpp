@@ -440,34 +440,31 @@ const QImage &Renderer::scaledArt() const {
 
 // A lit key has to fade at its edge: a hard stop on the polygon outline is
 // what makes a chord of sharps look pasted on the picture.
-static void blurKeyAlpha(QImage &img, int radius) {
+//
+// Only alpha is blurred and the colour stays the one the key is painted with,
+// read from an untouched copy of the field: reading the layer back would blend
+// the transparent pixels in as black and leave a grey halo around every sharp.
+static void blurKeyAlpha(QImage &img, int radius, const QColor &colour) {
     if (radius <= 0 || img.isNull()) return;
+    const QImage src = img;
     const int w = img.width(), h = img.height();
-    QVector<int> line(std::max(w, h));
+    QVector<int> acc(static_cast<size_t>(w) * h);
     const int span = 2 * radius + 1;
     for (int y = 0; y < h; ++y) {
         for (int x = 0; x < w; ++x) {
             int sum = 0;
             for (int d = -radius; d <= radius; ++d)
-                sum += qAlpha(img.pixel(std::clamp(x + d, 0, w - 1), y));
-            line[x] = sum / span;
-        }
-        for (int x = 0; x < w; ++x) {
-            QColor c = img.pixelColor(x, y);
-            c.setAlpha(line[x]);
-            img.setPixelColor(x, y, c);
+                sum += qAlpha(src.pixel(std::clamp(x + d, 0, w - 1), y));
+            acc[static_cast<size_t>(y) * w + x] = sum / span;
         }
     }
     for (int x = 0; x < w; ++x) {
         for (int y = 0; y < h; ++y) {
             int sum = 0;
             for (int d = -radius; d <= radius; ++d)
-                sum += qAlpha(img.pixel(x, std::clamp(y + d, 0, h - 1)));
-            line[y] = sum / span;
-        }
-        for (int y = 0; y < h; ++y) {
-            QColor c = img.pixelColor(x, y);
-            c.setAlpha(line[y]);
+                sum += acc[static_cast<size_t>(std::clamp(y + d, 0, h - 1)) * w + x];
+            QColor c = colour;
+            c.setAlpha(sum / span);
             img.setPixelColor(x, y, c);
         }
     }
@@ -493,23 +490,98 @@ void Renderer::drawBlackKey(QPainter &p, const QPolygonF &poly) const {
             layer.setPixelColor(x, y, c);
         }
     }
-    blurKeyAlpha(layer, 2);
-    QPainter lp(&layer);
-    lp.setCompositionMode(QPainter::CompositionMode_DestinationIn);
-    lp.translate(-box.x(), -box.y());
-    lp.fillPath(pathOf(poly), Qt::white);
-    lp.end();
+    blurKeyAlpha(layer, 2, m_keyColor.lighter(135));
+    // Cut the soft edge with a coverage mask: subtracting a path here would
+    // leave the glow of a sharp on the white key next to it.
+    QImage cover(box.size(), QImage::Format_ARGB32_Premultiplied);
+    cover.fill(Qt::transparent);
+    {
+        QPainter mp(&cover);
+        mp.setRenderHint(QPainter::Antialiasing, true);
+        mp.setPen(Qt::NoPen);
+        mp.setBrush(Qt::white);
+        mp.translate(-box.x(), -box.y());
+        mp.drawPolygon(poly);
+    }
+    for (int y = 0; y < box.height(); ++y) {
+        QRgb *line = reinterpret_cast<QRgb *>(layer.scanLine(y));
+        const QRgb *coverLine = reinterpret_cast<const QRgb *>(cover.constScanLine(y));
+        for (int x = 0; x < box.width(); ++x) {
+            const int a = qAlpha(line[x]) * qAlpha(coverLine[x]) / 255;
+            if (!a) { line[x] = 0; continue; }
+            const QColor c = m_keyColor.lighter(135);
+            line[x] = qRgba(c.red() * a / 255, c.green() * a / 255, c.blue() * a / 255, a);
+        }
+    }
     p.save();
     p.setClipping(false);
     p.drawImage(box.topLeft(), layer);
     p.restore();
 }
 
+// Every black key that is not being pressed, grown by one pixel: a straight
+// cut along the traced outline still lets the antialiased border of a sharp be
+// tinted by the white key behind it.
+const QImage &Renderer::blackMask() const {
+    QSet<QString> pressed;
+    for (const QString &note : m_activeNotes)
+        if (note.contains('#')) pressed.insert(note);
+    if (!m_blackMask.isNull() && m_blackMaskSize == size() && m_blackMaskPressed == pressed)
+        return m_blackMask;
+    QImage mask(size(), QImage::Format_ARGB32_Premultiplied);
+    mask.fill(Qt::transparent);
+    {
+        QPainter mp(&mask);
+        mp.setRenderHint(QPainter::Antialiasing, true);
+        // The stroke is what grows the cut: half of it lands outside the
+        // outline, which is exactly the pixel the old path subtraction missed.
+        mp.setPen(QPen(Qt::white, 2.0));
+        mp.setBrush(Qt::white);
+        const double sx = width() / 1600.0, sy = height() / 900.0;
+        for (auto it = m_blackKeyPoly.constBegin(); it != m_blackKeyPoly.constEnd(); ++it) {
+            if (pressed.contains(it.key())) continue;
+            mp.drawPolygon(scalePoly(it.value(), sx, sy));
+        }
+    }
+    m_blackMask = mask;
+    m_blackMaskSize = size();
+    m_blackMaskPressed = pressed;
+    return m_blackMask;
+}
+
+// A white key face is about 103 grey, a black key 16 and the grey tip of a
+// sharp about 85, so a threshold at 95 keeps the highlight on the drawn white
+// key and off every dark part of a sharp, its tip included.
+const QImage &Renderer::brightMask() const {
+    if (!m_brightMask.isNull() && m_brightMaskSize == size()) return m_brightMask;
+    QImage mask(size(), QImage::Format_ARGB32_Premultiplied);
+    mask.fill(Qt::transparent);
+    const QImage &art = scaledArt();
+    if (art.size() == size()) {
+        for (int y = 0; y < height(); ++y) {
+            const QRgb *src = reinterpret_cast<const QRgb *>(art.constScanLine(y));
+            QRgb *out = reinterpret_cast<QRgb *>(mask.scanLine(y));
+            for (int x = 0; x < width(); ++x) {
+                const QRgb s = src[x];
+                const int lum = (qRed(s) * 299 + qGreen(s) * 587 + qBlue(s) * 114) / 1000;
+                out[x] = lum >= 95 ? qRgba(255, 255, 255, 255) : qRgba(0, 0, 0, 0);
+            }
+        }
+    }
+    m_brightMask = mask;
+    m_brightMaskSize = size();
+    return m_brightMask;
+}
+
 void Renderer::drawWhiteKey(QPainter &p, const QPolygonF &poly) const {
     // Filled a little inside the outline and without any stroke: the key reads
-    // as lit glass, and nothing draws a straight line over the drawn key.
+    // as lit glass, and nothing draws a straight line over the drawn key. The
+    // soft edge comes from where the lit area stops, not from a blur: a blurred
+    // edge fades slowly, and that slow tail is what used to turn the tip of the
+    // sharp next to a lit key grey.
     const QPolygonF body = scaledAbout(poly, 0.94, 0.94);
-    const QRect box = poly.boundingRect().toAlignedRect().adjusted(-10, -10, 10, 10)
+    const QPolygonF glow = scaledAbout(body, 1.06, 1.08);
+    const QRect box = glow.boundingRect().toAlignedRect().adjusted(-2, -2, 2, 2)
                           .intersected(QRect(QPoint(0, 0), size()));
     if (box.isEmpty()) return;
     QImage layer(box.size(), QImage::Format_ARGB32_Premultiplied);
@@ -520,7 +592,7 @@ void Renderer::drawWhiteKey(QPainter &p, const QPolygonF &poly) const {
         lp.setPen(Qt::NoPen);
         lp.translate(-box.x(), -box.y());
         lp.setBrush(tone(m_keyColor, 55));
-        lp.drawPolygon(scaledAbout(body, 1.06, 1.08));
+        lp.drawPolygon(glow);
         const QRectF r = body.boundingRect();
         QLinearGradient grad(QPointF(r.left(), r.top()), QPointF(r.left(), r.bottom()));
         grad.setColorAt(0.0, tone(m_keyColor.lighter(130), 110));
@@ -529,18 +601,36 @@ void Renderer::drawWhiteKey(QPainter &p, const QPolygonF &poly) const {
         lp.setBrush(QBrush(grad));
         lp.drawPolygon(body);
     }
-    // A white key is one strip, and the black keys are drawn in front of it, so
-    // the black key polygons cut the lit area: the keys that are not pressed
-    // stay black, and the cut follows the drawn shapes instead of a pixel grid.
-    QPainterPath clip = pathOf(poly);
-    const double sx = width() / 1600.0, sy = height() / 900.0;
-    for (auto it = m_blackKeyPoly.constBegin(); it != m_blackKeyPoly.constEnd(); ++it)
-        clip = clip.subtracted(pathOf(scalePoly(it.value(), sx, sy)));
+    // One raster mask does all three cuts at once: the key outline, every
+    // black key that is not pressed, and the light parts of the artwork.
+    QImage clip(box.size(), QImage::Format_ARGB32_Premultiplied);
+    clip.fill(Qt::transparent);
+    {
+        QPainter mp(&clip);
+        mp.setRenderHint(QPainter::Antialiasing, true);
+        mp.setPen(Qt::NoPen);
+        mp.setBrush(Qt::white);
+        mp.translate(-box.x(), -box.y());
+        mp.drawPolygon(poly);
+    }
+    const QImage &black = blackMask();
+    const QImage &bright = brightMask();
+    for (int y = 0; y < box.height(); ++y) {
+        QRgb *line = reinterpret_cast<QRgb *>(clip.scanLine(y));
+        const QRgb *blackLine = reinterpret_cast<const QRgb *>(black.constScanLine(box.y() + y));
+        const QRgb *brightLine = reinterpret_cast<const QRgb *>(bright.constScanLine(box.y() + y));
+        for (int x = 0; x < box.width(); ++x) {
+            int a = qAlpha(line[x]);
+            if (!a) continue;
+            a = a * (255 - qAlpha(blackLine[box.x() + x])) / 255;
+            a = a * qAlpha(brightLine[box.x() + x]) / 255;
+            line[x] = qRgba(a, a, a, a);
+        }
+    }
     {
         QPainter cp(&layer);
         cp.setCompositionMode(QPainter::CompositionMode_DestinationIn);
-        cp.translate(-box.x(), -box.y());
-        cp.fillPath(clip, Qt::white);
+        cp.drawImage(0, 0, clip);
         cp.end();
     }
     p.save();
@@ -548,6 +638,7 @@ void Renderer::drawWhiteKey(QPainter &p, const QPolygonF &poly) const {
     p.drawImage(box.topLeft(), layer);
     p.restore();
 }
+
 void Renderer::renderScene(QPainter &p) const {
     p.setRenderHint(QPainter::Antialiasing, true);
     // Glow, gradient and edge are all derived from the colour picked in the

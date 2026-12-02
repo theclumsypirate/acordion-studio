@@ -42,3 +42,24 @@ Bass: D Dm D Dm D Dm A A
 `A` the bass row on column 7; the chords of `A` land on column 7 of the
 major row. Any highlight on another button means the column order above
 was changed.
+## Key highlight
+
+The lit keys are painted in `Renderer::drawWhiteKey` and
+`Renderer::drawBlackKey` (`src/renderer.cpp`). The rules below keep the
+highlight on the drawn key and nowhere else:
+
+* A white key is cut by a raster mask, not by subtracting paths: the key
+  outline, every black key that is not pressed (grown by one pixel) and the
+  light parts of the artwork (`luminance >= 95`). A pressed sharp is left out
+  of the cut, so its own tint is unchanged.
+* No lit white key may colour any pixel of a black key that is not being
+  played, its grey tip included. Every key has to stay black until it is
+  pressed.
+* A black key takes the dark pixels of the artwork inside its outline:
+  `soft = clamp((96 - lum) * 3, 0, 255)`, `alpha = (160 + 60 * row) * soft`, a
+  blur of the alpha only, then the polygon coverage. The colour is constant, so
+  the glow can never darken the picture around it.
+
+The reference implementation used to check both layers is
+`/home/dani/testing_highlight/render_fixed.py`; a render of the same chord
+must not differ from it by more than the antialiasing of a single pixel.
