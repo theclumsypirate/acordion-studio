@@ -134,6 +134,8 @@ private:
     Fluent::Badge *m_statusBadge = nullptr;
     Fluent::ToggleSwitch *m_darkSwitch = nullptr;
     Fluent::ToggleSwitch *m_arrangeSwitch = nullptr;
+    // Shown in the header while the experimental MIDI arrangement is on.
+    Fluent::WarningPill *m_arrangeWarning = nullptr;
     Fluent::NavButton *m_nav[3] = {nullptr, nullptr, nullptr};
     Fluent::Card *m_stage = nullptr;
     QLabel *m_backdropName = nullptr;

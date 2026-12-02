@@ -315,6 +315,14 @@ QWidget *MainWindow::buildHeader() {
     h->addLayout(titles);
     h->addStretch(1);
 
+    // The experimental MIDI arrangement is easy to leave switched on, so the
+    // header keeps saying what it changes for as long as it is on.
+    m_arrangeWarning = new Fluent::WarningPill(
+            "Experimental MIDI arrangement \u00b7 the file may not sound accurate", head);
+    m_arrangeWarning->setObjectName("arrangeWarning");
+    m_arrangeWarning->setVisible(arrangeMidi());
+    h->addWidget(m_arrangeWarning, 0, Qt::AlignVCenter);
+
     m_statusBadge = new Fluent::Badge("Ready", head);
     h->addWidget(m_statusBadge, 0, Qt::AlignVCenter);
 
@@ -964,6 +972,7 @@ bool MainWindow::arrangeMidi() const {
 // file already open follows the setting instead of needing to be reopened.
 void MainWindow::setArrangeMidi(bool on) {
     QSettings("Acordion", "Studio").setValue("midi/arrange", on);
+    if (m_arrangeWarning) m_arrangeWarning->setVisible(on);
     if (!m_midiPlayer) return;
     const double was = m_midiPlayer->position();
     const bool wasPlaying = m_midiPlayer->playing();

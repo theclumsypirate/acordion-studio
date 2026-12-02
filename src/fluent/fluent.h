@@ -47,7 +47,7 @@ void refresh();
 QString styleSheet();
 QFont font(int pixels, int weight = QFont::Normal);
 
-enum class Glyph { None, Play, Stop, Grid, Gear, Download, Note, Menu };
+enum class Glyph { None, Play, Stop, Grid, Gear, Download, Note, Menu, Warning };
 
 // Soft rounded panel with a 1px fluent stroke and a hand painted drop shadow.
 class Card : public QFrame {
@@ -136,6 +136,22 @@ private:
     qreal m_hover = 0.0;
     QVariantAnimation m_posAnim;
     QVariantAnimation m_hoverAnim;
+};
+
+// Amber pill for something the player has to know before pressing play. It
+// stays in the header only while the thing it warns about is switched on.
+class WarningPill : public QWidget {
+    Q_OBJECT
+public:
+    explicit WarningPill(const QString &text, QWidget *parent = nullptr);
+    void setText(const QString &text);
+    QString text() const { return m_text; }
+    QSize sizeHint() const override;
+    QSize minimumSizeHint() const override { return sizeHint(); }
+protected:
+    void paintEvent(QPaintEvent *event) override;
+private:
+    QString m_text;
 };
 
 // Small status pill with a coloured dot.

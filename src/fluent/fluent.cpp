@@ -147,6 +147,30 @@ void drawGlyph(QPainter &p, Glyph glyph, const QRectF &r, const QColor &color) {
                                      barW, barH), barH / 2, barH / 2);
         break;
     }
+    case Glyph::Warning: {
+        // A triangle with the exclamation mark cut out of it. The cut is made
+        // on a small image first so nothing behind the glyph is touched.
+        QImage img(qMax(1, int(std::ceil(w))), qMax(1, int(std::ceil(h))),
+                   QImage::Format_ARGB32_Premultiplied);
+        img.fill(Qt::transparent);
+        QPainter ip(&img);
+        ip.setRenderHint(QPainter::Antialiasing, true);
+        QPainterPath tri;
+        tri.moveTo(w / 2.0, h * 0.08);
+        tri.lineTo(w * 0.96, h * 0.90);
+        tri.lineTo(w * 0.04, h * 0.90);
+        tri.closeSubpath();
+        ip.setPen(Qt::NoPen);
+        ip.setBrush(color);
+        ip.drawPath(tri);
+        ip.setCompositionMode(QPainter::CompositionMode_Clear);
+        ip.setBrush(Qt::black);
+        ip.drawRoundedRect(QRectF(w / 2.0 - w * 0.05, h * 0.30, w * 0.10, h * 0.34), 1.2, 1.2);
+        ip.drawEllipse(QPointF(w / 2.0, h * 0.74), w * 0.055, w * 0.055);
+        ip.end();
+        p.drawImage(r.topLeft(), img);
+        break;
+    }
     case Glyph::Note: {
         p.drawEllipse(QPointF(r.left() + w * 0.34, r.bottom() - h * 0.22), w * 0.16, h * 0.13);
         p.drawRoundedRect(QRectF(r.left() + w * 0.46, r.top() + h * 0.14, w * 0.10, h * 0.62), 1.5, 1.5);
@@ -602,6 +626,42 @@ void Badge::paintEvent(QPaintEvent *) {
     p.setPen(t.textDim);
     p.setFont(Fluent::font(12, QFont::DemiBold));
     p.drawText(QRectF(r.left() + 24, r.top(), r.width() - 32, r.height()),
+               Qt::AlignVCenter | Qt::AlignLeft, m_text);
+}
+
+// -------------------------------------------------------------- WarningPill
+
+WarningPill::WarningPill(const QString &text, QWidget *parent) : QWidget(parent), m_text(text) {
+    setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
+    setFixedHeight(30);
+    setToolTip(text);
+}
+
+void WarningPill::setText(const QString &text) {
+    m_text = text;
+    setToolTip(text);
+    updateGeometry();
+    update();
+}
+
+QSize WarningPill::sizeHint() const {
+    const QFontMetricsF fm(Fluent::font(12, QFont::DemiBold));
+    return QSize(int(fm.horizontalAdvance(m_text) + 48), 30);
+}
+
+void WarningPill::paintEvent(QPaintEvent *) {
+    QPainter p(this);
+    p.setRenderHint(QPainter::Antialiasing, true);
+    const QColor amber(0xF5A524);
+    const QRectF r = QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5);
+    p.setPen(QPen(alpha(amber, 150), 1));
+    p.setBrush(alpha(amber, pal().dark ? 38 : 30));
+    p.drawRoundedRect(r, r.height() / 2.0, r.height() / 2.0);
+    p.setPen(Qt::NoPen);
+    drawGlyph(p, Glyph::Warning, QRectF(r.left() + 9, r.top() + 6, 18, 18), amber);
+    p.setPen(pal().dark ? QColor(0xFFD08A) : QColor(0x8A5A00));
+    p.setFont(Fluent::font(12, QFont::DemiBold));
+    p.drawText(QRectF(r.left() + 32, r.top(), r.width() - 40, r.height()),
                Qt::AlignVCenter | Qt::AlignLeft, m_text);
 }
 
