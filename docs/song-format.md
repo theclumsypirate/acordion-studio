@@ -9,6 +9,11 @@ Melody: E3 E3 F3 G3 G3 F3 E3 D3 C3 C3 D3 E3 E3 D3 D3
 Bass:   Cmaj Gmaj Cmaj Gmaj Cmaj Gmaj Cmaj Gmaj
 ```
 
+## For the style Bass Chord you could use this format
+```text
+Bass: C Cmaj G Gmaj C Cmaj G Gmaj C Cmaj G Gmaj C Cmaj G Gmaj C Cmaj G Gmaj C Cmaj G Gmaj C Cmaj G Gmaj C Cmaj G Gmaj C Cmaj
+```
+
 ## Labels
 
 `Melody:` starts the melody line and `Bass:` the bass line. Both labels are
@@ -103,4 +108,7 @@ applies to playback and to the exported video.
 ```text
 Melody: E3 E3 F3 G3 G3 F3 E3 D3 C3 C3 D3 E3 E3 D3 D3 E3 E3 F3 G3
 Bass: Cmaj Gmaj Cmaj Gmaj Cmaj Gmaj Cmaj Gmaj Cmaj Gmaj
+
+
+
 ```
