@@ -505,12 +505,10 @@ void Renderer::drawBlackKey(QPainter &p, const QPolygonF &poly) const {
     p.restore();
 }
 
-void Renderer::drawWhiteKey(QPainter &p, const QPolygonF &poly, int notes) const {
-    // Four keys or more read as one hand, so they are filled flat, without an
-    // outline that would chop the hand into single keys. Two or three keep a
-    // soft edge, which looks better when there is only one key to see.
-    const bool flat = notes >= 4;
-    const QPolygonF body = flat ? scaledAbout(poly, 0.94, 0.94) : poly;
+void Renderer::drawWhiteKey(QPainter &p, const QPolygonF &poly) const {
+    // Filled a little inside the outline and without any stroke: the key reads
+    // as lit glass, and nothing draws a straight line over the drawn key.
+    const QPolygonF body = scaledAbout(poly, 0.94, 0.94);
     const QRect box = poly.boundingRect().toAlignedRect().adjusted(-10, -10, 10, 10)
                           .intersected(QRect(QPoint(0, 0), size()));
     if (box.isEmpty()) return;
@@ -521,17 +519,16 @@ void Renderer::drawWhiteKey(QPainter &p, const QPolygonF &poly, int notes) const
         lp.setRenderHint(QPainter::Antialiasing, true);
         lp.setPen(Qt::NoPen);
         lp.translate(-box.x(), -box.y());
-        lp.setBrush(tone(m_keyColor, flat ? 55 : 45));
-        lp.drawPolygon(scaledAbout(body, flat ? 1.06 : 1.10, flat ? 1.08 : 1.12));
+        lp.setBrush(tone(m_keyColor, 55));
+        lp.drawPolygon(scaledAbout(body, 1.06, 1.08));
         const QRectF r = body.boundingRect();
         QLinearGradient grad(QPointF(r.left(), r.top()), QPointF(r.left(), r.bottom()));
-        grad.setColorAt(0.0, tone(m_keyColor.lighter(flat ? 130 : 135), flat ? 110 : 115));
-        grad.setColorAt(0.55, tone(m_keyColor, flat ? 145 : 155));
-        grad.setColorAt(1.0, tone(m_keyColor.darker(flat ? 120 : 115), flat ? 180 : 190));
+        grad.setColorAt(0.0, tone(m_keyColor.lighter(130), 110));
+        grad.setColorAt(0.55, tone(m_keyColor, 145));
+        grad.setColorAt(1.0, tone(m_keyColor.darker(120), 180));
         lp.setBrush(QBrush(grad));
         lp.drawPolygon(body);
     }
-    if (!flat) blurKeyAlpha(layer, 3);
     // A white key is one strip, and the black keys are drawn in front of it, so
     // the black key polygons cut the lit area: the keys that are not pressed
     // stay black, and the cut follows the drawn shapes instead of a pixel grid.
@@ -568,7 +565,7 @@ void Renderer::renderScene(QPainter &p) const {
         if (!m_keyPoly.contains(n)) continue;
         const QPolygonF poly = scalePoly(m_keyPoly.value(n), width() / 1600.0, height() / 900.0);
         if (n.contains('#')) drawBlackKey(p, poly);
-        else drawWhiteKey(p, poly, m_activeNotes.size());
+        else drawWhiteKey(p, poly);
     }
 
     // Bass buttons

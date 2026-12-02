@@ -60,11 +60,11 @@ private:
     void renderScene(QPainter &p) const;
     // A black key takes the shape of the drawn key: the lit area is the dark
     // pixels of the artwork inside the polygon, feathered, so no straight edge
-    // of the polygon can show. A white key is a soft strip that stops at the
-    // black keys in front of it, or a flat one when the chord is big enough to
-    // read as a single hand.
+    // of the polygon can show. A white key is a flat strip, filled a little
+    // inside its outline so no edge of the polygon can show either, and it
+    // stops at the black keys drawn in front of it.
     void drawBlackKey(QPainter &p, const QPolygonF &poly) const;
-    void drawWhiteKey(QPainter &p, const QPolygonF &poly, int notes) const;
+    void drawWhiteKey(QPainter &p, const QPolygonF &poly) const;
     // The artwork at the widget size, cached for the key masks above.
     const QImage &scaledArt() const;
 
