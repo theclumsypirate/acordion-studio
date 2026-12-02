@@ -62,6 +62,11 @@ mean by "alternate bass" or "counterbass and chord" (R. Stradling, *Fingering
 the Bass*; Accordion Love, *Alternate Bass Technique*). A minor chord still
 walks to the fifth, because the counterbass would clash with the right hand.
 
+The counterbass chord style strikes the two buttons together on one and three
+and leaves two and four to the chord alone, following the tango habit of
+sounding "the basses & chords played together" that Accordion Life Academy
+describes for the Nuevo Tango.
+
 Single notes (`C2`) are held as one bass note and get no chord, which is handy
 for the last beat of a piece.
 
@@ -72,6 +77,7 @@ touching the song:
 | --- | --- |
 | Stradella | Bass, chord, counterbass or fifth, chord. |
 | Alternate bass | Counterbass on one and three, the chord on two and four. |
+| Counterbass chord | The counterbass and the chord struck together on one and three. |
 | Oom-pah | Bass, chord, fifth, chord. |
 | Waltz | Three beats per bar: bass, chord, chord. |
 | March | Bass on one and three, a chord on two and four. |

@@ -169,17 +169,20 @@ inline QString fifthOf(const QString &root) {
 
 // Which left-hand figure the player wants.  The song only names the chord; the
 // style decides how the bass row and the chord rows are used.
-enum class BassStyle { Stradella, AlternateBass, OomPah, Waltz, March, BassOnly, ChordsOnly };
+enum class BassStyle { Stradella, AlternateBass, CounterbassChord, OomPah, Waltz, March,
+                      BassOnly, ChordsOnly };
 
 inline QStringList bassStyleNames() {
-    return {"Stradella", "Alternate bass", "Oom-pah", "Waltz", "March", "Bass only",
-            "Chords only"};
+    return {"Stradella", "Alternate bass", "Counterbass chord", "Oom-pah", "Waltz",
+            "March", "Bass only", "Chords only"};
 }
 
 inline QString bassStyleHint(BassStyle style) {
     switch (style) {
     case BassStyle::AlternateBass:
         return "Counterbass on one and three, the chord on two and four.";
+    case BassStyle::CounterbassChord:
+        return "The counterbass and the chord struck together on one and three.";
     case BassStyle::OomPah:
         return "Root on one, chord on two, fifth on three, chord on four.";
     case BassStyle::Waltz:
@@ -239,6 +242,20 @@ inline QVector<LeftHandHit> leftHandPattern(const QString &token, int beatIndex,
                          (pos == 0 ? 1.0f : 0.9f) + wobble});
         } else {
             hits.append({chordKind, root, 0.0, 0.45, 0.82f + wobble});
+        }
+        return hits;
+    case BassStyle::CounterbassChord:
+        // The counterbass row struck together with the chord, the way tango
+        // players thicken the left hand (Accordion Life Academy, "Nuevo
+        // Tango": "the basses & chords are often played together"). No root
+        // bass anywhere: when the chord is minor the fifth takes the place of
+        // the counterbass, for the same reason as in the alternate style.
+        if (pos % 2 == 0) {
+            hits.append({majorish ? "cb" : "bass", majorish ? root : fifthOf(root), 0.0, 0.58,
+                         (pos == 0 ? 1.0f : 0.9f) + wobble});
+            hits.append({chordKind, root, 0.0, 0.5, (pos == 0 ? 0.8f : 0.74f) + wobble});
+        } else {
+            hits.append({chordKind, root, 0.0, 0.45, 0.78f + wobble});
         }
         return hits;
     case BassStyle::BassOnly:

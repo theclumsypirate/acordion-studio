@@ -280,7 +280,7 @@ QWidget *MainWindow::buildPerformPage() {
     m_bassStyle = static_cast<Theory::BassStyle>(
             qBound(0, savedIndex < 0 ? 0 : savedIndex, Theory::bassStyleNames().size() - 1));
     m_styleBox->setCurrentIndex((int)m_bassStyle);
-    m_styleBox->setFixedWidth(170);
+    m_styleBox->setFixedWidth(190);
     m_styleBox->setToolTip(Theory::bassStyleHint(m_bassStyle));
     connect(m_styleBox, QOverload<int>::of(&QComboBox::currentIndexChanged), this,
             [this](int index) {
