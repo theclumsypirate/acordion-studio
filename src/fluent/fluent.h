@@ -159,10 +159,13 @@ class Badge : public QWidget {
     Q_OBJECT
 public:
     explicit Badge(const QString &text, QWidget *parent = nullptr);
+    // Long sentences are cut with an ellipsis when the row is tight; the whole
+    // text stays in the tooltip, so nothing is lost for good.
     void setText(const QString &text);
     QString text() const { return m_text; }
     void setDotColor(const QColor &color);
     QSize sizeHint() const override;
+    QSize minimumSizeHint() const override { return QSize(96, 30); }
 protected:
     void paintEvent(QPaintEvent *event) override;
 private:

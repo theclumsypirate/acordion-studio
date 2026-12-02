@@ -318,16 +318,24 @@ QWidget *MainWindow::buildHeader() {
     // The block has to be allowed to squeeze and to wrap, or the stretch on the
     // right would hand it its full single-line width and let it be clipped.
     m_pageTitle->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Minimum);
-    m_pageSub->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Minimum);
+    QSizePolicy subPolicy(QSizePolicy::Preferred, QSizePolicy::Minimum);
+    // Height for width: the row has to grow tall when the sentence wraps, or
+    // the second line is drawn outside the label and stays unreadable.
+    subPolicy.setHeightForWidth(true);
+    m_pageSub->setSizePolicy(subPolicy);
+    // Two lines are always reserved for the sentence under the title. The MIDI
+    // file line is long enough to wrap, and a header squeezed to a single line
+    // drew the rest outside the label, where it could not be read.
+    QFont subFont = m_pageSub->font();
+    subFont.setPixelSize(13);
+    m_pageSub->setMinimumHeight(QFontMetrics(subFont).lineSpacing() * 2);
     titles->addWidget(m_pageTitle);
     titles->addWidget(m_pageSub);
     h->addLayout(titles, 1);
 
     // The experimental MIDI arrangement is easy to leave switched on, so the
     // header keeps saying what it changes for as long as it is on.
-    m_arrangeWarning = new Fluent::WarningPill("Experimental MIDI arrangement \u00b7 may be "
-                                              "inaccurate",
-                                              head);
+    m_arrangeWarning = new Fluent::WarningPill("Experimental", head);
     m_arrangeWarning->setObjectName("arrangeWarning");
     m_arrangeWarning->setToolTip("The experimental MIDI arrangement is on: the file may not "
                                 "sound accurate. Turn it off in Settings \u203a MIDI files.");
@@ -401,6 +409,19 @@ QWidget *MainWindow::buildPerformPage() {
     tv->addWidget(m_timeLabel, 0, Qt::AlignVCenter);
     m_transport->hide();
     sv->addWidget(m_transport, 0);
+
+    // What the loaded file is: name, length, note count, left-hand buttons and
+    // the key. Far too long for the status pill in the header, which used to
+    // cut it, so it has its own two lines here under the transport.
+    m_midiInfo = new QLabel(m_stage);
+    m_midiInfo->setObjectName("sub");
+    m_midiInfo->setWordWrap(true);
+    m_midiInfo->setContentsMargins(4, 6, 4, 0);
+    QFont infoFont = m_midiInfo->font();
+    infoFont.setPixelSize(13);
+    m_midiInfo->setFixedHeight(QFontMetrics(infoFont).lineSpacing() * 2 + 6);
+    m_midiInfo->hide();
+    sv->addWidget(m_midiInfo, 0);
     h->addWidget(m_stage, 1);
 
     QWidget *rail = new QWidget(page);
@@ -909,12 +930,8 @@ void MainWindow::showPage(int index) {
     for (int i = 0; i < 3; ++i)
         if (m_nav[i]) m_nav[i]->setSelected(i == index);
     static const char *titles[3] = {"Perform", "Bass chart", "Appearance"};
-    static const char *subs[3] = {
-        "Play the song and watch every key light up in real time",
-        "All 120 Stradella buttons \u2014 click one to hear it",
-        "Theme, accent colour, highlight colours and session details"};
     if (m_pageTitle) m_pageTitle->setText(titles[index]);
-    if (m_pageSub) m_pageSub->setText(subs[index]);
+    updatePageSub();
     // Coming back to the stage repaints the whole instrument: the pages are
     // stacked on top of each other, and a stale frame from the bass chart used
     // to survive in the corners of the stage.
@@ -922,6 +939,17 @@ void MainWindow::showPage(int index) {
     // Picking a page is the whole point of the rail, so it steps out of the way
     // again and leaves the workspace alone.
     setNavOpen(false);
+}
+
+// The page sentence sits under the title, where it can wrap onto two lines. The
+// file line is far too long for it and gets its own row on the Perform page.
+void MainWindow::updatePageSub() {
+    if (!m_pageSub) return;
+    static const char *subs[3] = {
+        "Play the song and watch every key light up in real time",
+        "All 120 Stradella buttons \u2014 click one to hear it",
+        "Theme, accent colour, highlight colours and session details"};
+    m_pageSub->setText(subs[qBound(0, m_pages ? m_pages->currentIndex() : 0, 2)]);
 }
 
 void MainWindow::toggleNav() { setNavOpen(!m_navOpen); }
@@ -1259,7 +1287,7 @@ bool MainWindow::loadMidiFile(const QString &path) {
     rememberDir("midi", path);
     m_midiPlayer->setArrange(arrangeMidi());
     refreshMidiUi();
-    setStatus(midiInfoLine() + " \u00b7 press Play");
+    setStatus("MIDI \u00b7 press Play");
     return true;
 }
 
@@ -1281,9 +1309,14 @@ void MainWindow::refreshMidiUi() {
     m_midiButton->setText(loaded ? "Change MIDI" : "Open MIDI");
     if (m_midiClear) m_midiClear->setVisible(loaded);
     if (m_transport) m_transport->setVisible(loaded);
+    if (m_midiInfo) {
+        m_midiInfo->setText(loaded ? midiInfoLine() : QString());
+        m_midiInfo->setVisible(loaded);
+    }
     if (!loaded) {
         if (m_headTimer.isActive()) m_headTimer.stop();
         setWindowTitle("Acordion Studio");
+        updatePageSub();
         return;
     }
     if (m_playhead) {
@@ -1292,7 +1325,10 @@ void MainWindow::refreshMidiUi() {
     }
     updateTransport();
     setWindowTitle(QString("Acordion Studio \u00b7 %1").arg(m_midiPlayer->song().name));
-    setStatus(midiInfoLine());
+    updatePageSub();
+    // The badge keeps only the short state; the file line has room under the
+    // page title.
+    setStatus("MIDI \u00b7 press Play");
 }
 
 // The key is named because the arranger picks the chords from it: a wrong

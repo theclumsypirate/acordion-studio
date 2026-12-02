@@ -185,6 +185,9 @@ private:
     QWidget *m_transport = nullptr;
     Fluent::Playhead *m_playhead = nullptr;
     QLabel *m_timeLabel = nullptr;
+    // What the loaded file is, under the transport bar. The status pill in the
+    // header is too short for it and used to cut the numbers off.
+    QLabel *m_midiInfo = nullptr;
     QTimer m_headTimer;
     bool m_seekResume = false;
     void refreshMidiUi();
@@ -192,6 +195,7 @@ private:
     // two hands get. Used both when a file loads and when the arrangement
     // setting changes under it.
     QString midiInfoLine() const;
+    void updatePageSub();
     // File dialogs open where the last pick was made, per kind of file, so a
     // second person on the same machine does not land in the first one's
     // folders. Each user has their own settings, so each keeps their own.

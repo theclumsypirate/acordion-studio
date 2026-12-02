@@ -32,15 +32,15 @@ choose. It is off by default and changes nothing until it is switched on.
 A piano piece often asks for three hands on an accordion: the same hand holds
 a chord and carries the melody over it. **Settings > MIDI files > Arrange for
 the accordion** is off by default; with it on, a loaded file is folded into
-what one player can really do, and the header says the key the piece was found
-in.
+what one player can really do, and the line under the stage says the key the
+piece was found in.
 
 * **the key is detected first**, with the Krumhansl-Schmuckler profiles: the
   histogram of the piece is weighted by how long each pitch class sounds, the
   last note counts double as the finalis, and the scale that covers the most of
   the piece wins, with the correlation deciding between neighbours. The name is
-  written in the header (`D minor`) before the first bar is heard, so a wrong
-  reading is caught early.
+  written under the stage (`D minor`) before the first bar is heard, next to the
+  name, the length and the number of notes, so a wrong reading is caught early.
 * **the right hand plays one line.** Notes that start together are one gesture,
   so the hand keeps the top note (the melody) and lets the rest go.
 * **the left hand takes over the harmony.** Every two beats of the file are read
@@ -58,6 +58,11 @@ in.
 
 Switching the option while a file is open rebuilds both hands at once and keeps
 the play position. With it off, the file plays exactly as written.
+
+The line under the transport names the file, its length, how many notes and
+left-hand buttons it has, and the key found in it, so the state of the loaded
+file is always readable; the pill in the header keeps only the short status and
+the experimental notice.
 
 ## Playing a part of the file
 

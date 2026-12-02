@@ -600,11 +600,19 @@ void ToggleSwitch::paintEvent(QPaintEvent *) {
 // ---------------------------------------------------------------- Badge
 
 Badge::Badge(const QString &text, QWidget *parent) : QWidget(parent), m_text(text) {
-    setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
+    // Preferred, not Fixed: a status is the thing that gives way when the row
+    // gets tight, instead of pushing the transport off the window.
+    setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Fixed);
     setFixedHeight(30);
+    setToolTip(text);
 }
 
-void Badge::setText(const QString &text) { m_text = text; updateGeometry(); update(); }
+void Badge::setText(const QString &text) {
+    m_text = text;
+    setToolTip(text);
+    updateGeometry();
+    update();
+}
 void Badge::setDotColor(const QColor &color) { m_dot = color; update(); }
 
 QSize Badge::sizeHint() const {
@@ -624,9 +632,15 @@ void Badge::paintEvent(QPaintEvent *) {
     p.setBrush(m_dot.isValid() ? m_dot : t.accent);
     p.drawEllipse(QPointF(r.left() + 14, r.center().y()), 3.5, 3.5);
     p.setPen(t.textDim);
-    p.setFont(Fluent::font(12, QFont::DemiBold));
-    p.drawText(QRectF(r.left() + 24, r.top(), r.width() - 32, r.height()),
-               Qt::AlignVCenter | Qt::AlignLeft, m_text);
+    const QFont statusFont = Fluent::font(12, QFont::DemiBold);
+    const QFontMetricsF fm(statusFont);
+    p.setFont(statusFont);
+    const qreal room = qMax<qreal>(0.0, r.width() - 32);
+    const QString shown = fm.horizontalAdvance(m_text) <= room
+            ? m_text
+            : fm.elidedText(m_text, Qt::ElideRight, room);
+    p.drawText(QRectF(r.left() + 24, r.top(), room, r.height()),
+               Qt::AlignVCenter | Qt::AlignLeft, shown);
 }
 
 // -------------------------------------------------------------- WarningPill
