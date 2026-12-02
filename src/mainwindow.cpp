@@ -308,18 +308,29 @@ QWidget *MainWindow::buildHeader() {
     titles->setSpacing(2);
     m_pageTitle = new QLabel("Perform", head);
     m_pageTitle->setObjectName("h1");
+    m_pageTitle->setWordWrap(true);
     m_pageSub = new QLabel(head);
     m_pageSub->setObjectName("sub");
+    // The page sentence is long, and the header also carries the warning pill
+    // and the transport: wrapping keeps it readable in a narrow window instead
+    // of cutting it off with no way to read the rest.
+    m_pageSub->setWordWrap(true);
+    // The block has to be allowed to squeeze and to wrap, or the stretch on the
+    // right would hand it its full single-line width and let it be clipped.
+    m_pageTitle->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Minimum);
+    m_pageSub->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Minimum);
     titles->addWidget(m_pageTitle);
     titles->addWidget(m_pageSub);
-    h->addLayout(titles);
-    h->addStretch(1);
+    h->addLayout(titles, 1);
 
     // The experimental MIDI arrangement is easy to leave switched on, so the
     // header keeps saying what it changes for as long as it is on.
-    m_arrangeWarning = new Fluent::WarningPill(
-            "Experimental MIDI arrangement \u00b7 the file may not sound accurate", head);
+    m_arrangeWarning = new Fluent::WarningPill("Experimental MIDI arrangement \u00b7 may be "
+                                              "inaccurate",
+                                              head);
     m_arrangeWarning->setObjectName("arrangeWarning");
+    m_arrangeWarning->setToolTip("The experimental MIDI arrangement is on: the file may not "
+                                "sound accurate. Turn it off in Settings \u203a MIDI files.");
     m_arrangeWarning->setVisible(arrangeMidi());
     h->addWidget(m_arrangeWarning, 0, Qt::AlignVCenter);
 
