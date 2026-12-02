@@ -28,6 +28,7 @@ add_executable(acordion-qt
   src/main.cpp
   src/audio.cpp
   src/mainwindow.cpp
+  src/backgroundeditor.cpp
   src/renderer.cpp
   src/fluent/fluent.cpp
 )

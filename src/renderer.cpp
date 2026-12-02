@@ -9,6 +9,8 @@
 #include <QLinearGradient>
 #include <QPolygonF>
 #include <QFile>
+#include <QDir>
+#include <QFileInfo>
 #include <QPointF>
 #include <QRectF>
 #include <cmath>
@@ -193,6 +195,15 @@ bool Renderer::loadModel(const QString &path, QString *error) {
         if (error) *error = "Cannot load base image: " + path;
         return false;
     }
+    // The flat artwork ships next to a cut-out twin that keeps the same
+    // 1600x900 frame but drops the grey studio wall, which is what lets a
+    // user photo show behind the instrument. Same coordinates, so every
+    // polygon in key_map.json still lands on its own key. It is an extra, not
+    // a replacement: without it the stage simply has no backdrop.
+    const QFileInfo info(path);
+    m_cutout = QImage(info.absoluteDir().filePath("acordion_transparent.png"));
+    if (m_cutout.isNull())
+        qWarning("Renderer: accordion cut-out not found next to %s", qPrintable(path));
     // Load key polygons from key_map.json. The path must not depend on the
     // working directory, otherwise launching the binary from anywhere else
     // silently disables every highlight.
@@ -287,6 +298,58 @@ void Renderer::setActiveBassIds(const QSet<int> &ids) {
     }
 }
 
+void Renderer::setBackdrop(const QImage &image) {
+    m_backdrop = image;
+    // "No backdrop" clears the picture and leaves the stage on the theme
+    // background, the same look the app had before any photo was chosen.
+    m_backdropEnabled = !image.isNull();
+    update();
+}
+
+void Renderer::setBackdropPlacement(float zoom, const QPointF &center) {
+    m_backdropZoom = std::clamp(zoom, 1.f, 8.f);
+    m_backdropCenter = center;
+    update();
+}
+
+void Renderer::setBackdropEnabled(bool enabled) {
+    if (m_backdropEnabled == enabled) return;
+    m_backdropEnabled = enabled;
+    update();
+}
+
+// The whole window is the canvas, but the polygons live in a 1600x900 space
+// and are stretched to the widget, so the backdrop is stretched the same way.
+// Otherwise a chosen photo would drift against the keys when it is resized.
+void Renderer::paintCanvas(QPainter &p, const QSizeF &canvas) const {
+    if (m_backdropEnabled && !m_backdrop.isNull()) {
+        // At zoom 1 the photo just covers the 1600x900 frame, so a portrait
+        // picture is not squeezed into a landscape one; zooming in enlarges
+        // that cover instead of revealing the edges.
+        const double cover = std::max(1600.0 / m_backdrop.width(), 900.0 / m_backdrop.height());
+        const double w = m_backdrop.width() * cover * m_backdropZoom;
+        const double h = m_backdrop.height() * cover * m_backdropZoom;
+        const QRectF target(m_backdropCenter.x() - w / 2.0, m_backdropCenter.y() - h / 2.0, w, h);
+        // The stretch keeps the picture's own ratio, so the photo can be
+        // handed over in one piece: only the part of the frame that falls
+        // outside the 1600x900 space has to be trimmed first.
+        const QRectF visible = target.intersected(QRectF(0, 0, 1600, 900));
+        if (visible.isEmpty()) return;
+        const QRectF source((visible.left() - target.left()) * m_backdrop.width() / target.width(),
+                            (visible.top() - target.top()) * m_backdrop.height() / target.height(),
+                            visible.width() * m_backdrop.width() / target.width(),
+                            visible.height() * m_backdrop.height() / target.height());
+        const QRectF dest(visible.left() * canvas.width() / 1600.0,
+                          visible.top() * canvas.height() / 900.0,
+                          visible.width() * canvas.width() / 1600.0,
+                          visible.height() * canvas.height() / 900.0);
+        p.drawImage(dest, m_backdrop, source);
+        return;
+    }
+    // Nothing to do without a photo: the transparent artwork lets the card
+    // behind the stage show through, which is the plain theme background.
+}
+
 void Renderer::setSqueeze(float v) {
     m_squeeze = std::clamp(v, 0.35f, 1.6f);
     update();
@@ -318,9 +381,12 @@ int Renderer::primitiveCount() const {
 
 QImage Renderer::grabFramebuffer() const {
     QImage img(size(), QImage::Format_RGBA8888);
+    img.fill(Qt::transparent);
     QPainter p(&img);
     p.setRenderHint(QPainter::Antialiasing, true);
-    p.drawImage(rect(), m_baseImg.scaled(size(), Qt::KeepAspectRatio, Qt::SmoothTransformation));
+    p.setRenderHint(QPainter::SmoothPixmapTransform, true);
+    paintCanvas(p, size());
+    p.drawImage(rect(), stageArt().scaled(size(), Qt::IgnoreAspectRatio, Qt::SmoothTransformation));
     renderScene(p);
     return img;
 }
@@ -335,9 +401,14 @@ void Renderer::paintEvent(QPaintEvent *event) {
     if (!m_ready) return;
 
     QPainter p(this);
-    // Draw base image
-    p.drawImage(rect(), m_baseImg.scaled(size(), Qt::KeepAspectRatio, Qt::SmoothTransformation));
-
+    p.setRenderHint(QPainter::SmoothPixmapTransform, true);
+    paintCanvas(p, size());
+    // IgnoreAspectRatio on purpose: the key polygons are mapped with the same
+    // width/1600 and height/900 factors, so the picture has to stretch with
+    // them or a highlight sits a few pixels off its key. The opaque picture
+    // covers the whole stage, so a lingering page behind it cannot show
+    // through after switching pages.
+    p.drawImage(rect(), stageArt().scaled(size(), Qt::IgnoreAspectRatio, Qt::SmoothTransformation));
     renderScene(p);
 }
 
@@ -367,9 +438,6 @@ void Renderer::renderScene(QPainter &p) const {
     auto tint = [](QColor c, int alpha) { c.setAlpha(alpha); return c; };
     const QColor keyColor = m_keyColor;
     const QColor bassColor = m_bassColor;
-
-    // Draw base image
-    p.drawImage(rect(), m_baseImg.scaled(size(), Qt::KeepAspectRatioByExpanding, Qt::SmoothTransformation));
 
     // Keys with highlighting
     const QRegion blackKeys = blackKeysRegion();

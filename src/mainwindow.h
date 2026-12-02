@@ -35,6 +35,11 @@ public:
     // Blocks until the SoundFonts are loaded; the headless export modes call
     // this because they need the synth before the window's event loop runs.
     void waitForAudio();
+    // The photo behind the instrument: pick one, re-edit the framing, or drop
+    // it and go back to the plain stage background.
+    void chooseBackdrop();
+    void editBackdrop();
+    void clearBackdrop();
 
 protected:
     void keyPressEvent(QKeyEvent *e) override;
@@ -63,6 +68,13 @@ private:
     QWidget *buildPerformPage();
     QWidget *buildBassPage();
     QWidget *buildSettingsPage();
+    // One card on the settings page: the photo behind the instrument.
+    QWidget *buildBackdropCard(QWidget *page);
+    // Shows the photo and the framing of the last save in the editor, then
+    // stores the result so the perform page picks it up immediately.
+    void openBackdropEditor(const QImage &photo, const QString &sourcePath);
+    void applyBackdrop(const QImage &photo, float zoom, const QPointF &center);
+    void updateBackdropUi();
     void setStatus(const QString &text, const QColor &dot = QColor());
     bool startAudio(QString *error);
     bool applyPreset(bool melody, const SoundPreset &preset, QString *error = nullptr);
@@ -94,6 +106,9 @@ private:
     Fluent::ToggleSwitch *m_darkSwitch = nullptr;
     Fluent::NavButton *m_nav[3] = {nullptr, nullptr, nullptr};
     Fluent::Card *m_stage = nullptr;
+    QLabel *m_backdropName = nullptr;
+    Fluent::PushButton *m_editBackdrop = nullptr;
+    Fluent::PushButton *m_clearBackdrop = nullptr;
     QWidget *m_sidebar = nullptr;
     Fluent::PushButton *m_menuButton = nullptr;
     QWidget *m_scrim = nullptr;

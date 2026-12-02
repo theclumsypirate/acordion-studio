@@ -27,6 +27,7 @@
 #include <QStandardPaths>
 #include <QThread>
 #include <QPropertyAnimation>
+#include "backgroundeditor.h"
 #include <QMouseEvent>
 #include <QResizeEvent>
 #include <functional>
@@ -88,6 +89,19 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
     m_renderer->setKeyHighlight(QColor(settings.value("appearance/keyHighlight", "#5AB4FF").toString()));
     m_renderer->setBassHighlight(QColor(settings.value("appearance/bassHighlight", "#FFB048").toString()));
     const bool modelOk = m_renderer->loadModel(QString(ASSET_DIR) + "/accordion_front.png", &modelError);
+    // A saved photo is restored here, before the window is built, so the stage
+    // never flashes the plain background while the settings page loads it.
+    {
+        const QString path = settings.value("stage/backdrop").toString();
+        const QImage photo = path.isEmpty() ? QImage() : QImage(path);
+        if (!photo.isNull()) {
+            m_renderer->setBackdrop(photo);
+            m_renderer->setBackdropPlacement(
+                settings.value("stage/backdropZoom", 1.0).toFloat(),
+                QPointF(settings.value("stage/backdropX", 800.0).toDouble(),
+                        settings.value("stage/backdropY", 450.0).toDouble()));
+        }
+    }
 
     m_soundKey = settings.value("audio/sound", "msbasic").toString();
     // The SF3 needs a few seconds to load, so it happens on a helper thread
@@ -623,6 +637,8 @@ QWidget *MainWindow::buildSettingsPage() {
     addColorRow("BASS BUTTONS", &m_bassChips, false);
     v->addWidget(highlight);
 
+    v->addWidget(buildBackdropCard(page));
+
     Fluent::Card *session = new Fluent::Card(page);
     QVBoxLayout *sv = new QVBoxLayout(session);
     sv->setContentsMargins(22, 20, 22, 22);
@@ -641,6 +657,114 @@ QWidget *MainWindow::buildSettingsPage() {
     return scroll;
 }
 
+QWidget *MainWindow::buildBackdropCard(QWidget *page) {
+    Fluent::Card *card = new Fluent::Card(page);
+    QVBoxLayout *v = new QVBoxLayout(card);
+    v->setContentsMargins(22, 20, 22, 22);
+    v->setSpacing(6);
+    QLabel *title = new QLabel("Stage background", card);
+    title->setObjectName("h2");
+    QLabel *sub = new QLabel("Put your own photo behind the accordion: it sits behind the keys on the perform page and in the exported video.", card);
+    sub->setObjectName("sub");
+    sub->setWordWrap(true);
+    v->addWidget(title);
+    v->addWidget(sub);
+    v->addSpacing(12);
+
+    QHBoxLayout *row = new QHBoxLayout;
+    row->setSpacing(10);
+    m_backdropName = new QLabel(card);
+    m_backdropName->setObjectName("field");
+    auto *choose = new Fluent::PushButton("Choose photo\u2026", Fluent::PushButton::Subtle, card);
+    m_editBackdrop = new Fluent::PushButton("Edit framing\u2026", Fluent::PushButton::Subtle, card);
+    m_clearBackdrop = new Fluent::PushButton("Remove", Fluent::PushButton::Ghost, card);
+    for (Fluent::PushButton *button : {choose, m_editBackdrop, m_clearBackdrop})
+        button->setCompact(true);
+    connect(choose, &QAbstractButton::clicked, this, &MainWindow::chooseBackdrop);
+    connect(m_editBackdrop, &QAbstractButton::clicked, this, &MainWindow::editBackdrop);
+    connect(m_clearBackdrop, &QAbstractButton::clicked, this, &MainWindow::clearBackdrop);
+    row->addWidget(m_backdropName, 1);
+    row->addWidget(choose);
+    row->addWidget(m_editBackdrop);
+    row->addWidget(m_clearBackdrop);
+    v->addLayout(row);
+    updateBackdropUi();
+    return card;
+}
+
+void MainWindow::chooseBackdrop() {
+    const QString start = QStandardPaths::writableLocation(QStandardPaths::PicturesLocation);
+    const QString file = QFileDialog::getOpenFileName(this, "Choose a background picture", start,
+        "Images (*.png *.jpg *.jpeg *.webp *.bmp)");
+    if (file.isEmpty()) return;
+    const QImage photo(file);
+    if (photo.isNull()) {
+        setStatus("That picture could not be opened", QColor(0xF5A524));
+        return;
+    }
+    // Choosing a picture is only half the job: the framing is what decides
+    // where it lands, so the editor opens straight away.
+    openBackdropEditor(photo, file);
+}
+
+void MainWindow::editBackdrop() {
+    QSettings settings("Acordion", "Studio");
+    const QString path = settings.value("stage/backdrop").toString();
+    const QImage photo = path.isEmpty() ? QImage() : QImage(path);
+    if (photo.isNull()) {
+        chooseBackdrop();
+        return;
+    }
+    openBackdropEditor(photo, path);
+}
+
+void MainWindow::openBackdropEditor(const QImage &photo, const QString &sourcePath) {
+    // The accordion is drawn over the photo inside the editor, so the crop is
+    // picked against the composition the perform page will show.
+    BackgroundEditor editor(photo,
+                            m_renderer->backdropEnabled() ? m_renderer->backdropZoom() : 1.f,
+                            m_renderer->backdropCenter(), m_renderer->artwork(), this);
+    if (editor.exec() != QDialog::Accepted) return;
+    QSettings("Acordion", "Studio").setValue("stage/backdrop", sourcePath);
+    applyBackdrop(photo, editor.zoom(), editor.center());
+    setStatus("Background updated");
+}
+
+void MainWindow::applyBackdrop(const QImage &photo, float zoom, const QPointF &center) {
+    if (!m_renderer) return;
+    m_renderer->setBackdrop(photo);
+    m_renderer->setBackdropPlacement(zoom, center);
+    QSettings settings("Acordion", "Studio");
+    settings.setValue("stage/backdropZoom", zoom);
+    settings.setValue("stage/backdropX", center.x());
+    settings.setValue("stage/backdropY", center.y());
+    updateBackdropUi();
+}
+
+void MainWindow::clearBackdrop() {
+    if (!m_renderer) return;
+    m_renderer->setBackdrop(QImage());
+    m_renderer->setBackdropPlacement(1.f, QPointF(800, 450));
+    QSettings settings("Acordion", "Studio");
+    settings.remove("stage/backdrop");
+    settings.remove("stage/backdropZoom");
+    settings.remove("stage/backdropX");
+    settings.remove("stage/backdropY");
+    updateBackdropUi();
+    setStatus("Background removed");
+}
+
+void MainWindow::updateBackdropUi() {
+    if (!m_backdropName) return;
+    const QString path = QSettings("Acordion", "Studio").value("stage/backdrop").toString();
+    const bool hasPhoto = m_renderer && m_renderer->backdropEnabled();
+    m_backdropName->setText(hasPhoto && !path.isEmpty()
+                                ? QFileInfo(path).fileName()
+                                : "No picture \u2014 the stage keeps its plain background");
+    if (m_editBackdrop) m_editBackdrop->setEnabled(hasPhoto);
+    if (m_clearBackdrop) m_clearBackdrop->setEnabled(hasPhoto);
+}
+
 void MainWindow::showPage(int index) {
     if (!m_pages || index < 0 || index >= m_pages->count()) return;
     m_pages->setCurrentIndex(index);
@@ -653,6 +777,10 @@ void MainWindow::showPage(int index) {
         "Theme, accent colour, highlight colours and session details"};
     if (m_pageTitle) m_pageTitle->setText(titles[index]);
     if (m_pageSub) m_pageSub->setText(subs[index]);
+    // Coming back to the stage repaints the whole instrument: the pages are
+    // stacked on top of each other, and a stale frame from the bass chart used
+    // to survive in the corners of the stage.
+    if (index == 0 && m_renderer) m_renderer->update();
     // Picking a page is the whole point of the rail, so it steps out of the way
     // again and leaves the workspace alone.
     setNavOpen(false);
@@ -1357,6 +1485,11 @@ bool MainWindow::exportToFile(const QString &out) {
     }
     exporter.setKeyHighlight(m_renderer->keyHighlight());
     exporter.setBassHighlight(m_renderer->bassHighlight());
+    // The video is the stage, so it gets the same photo and the same framing
+    // the user picked in the editor.
+    exporter.setBackdrop(m_renderer->backdrop());
+    exporter.setBackdropPlacement(m_renderer->backdropZoom(), m_renderer->backdropCenter());
+    exporter.setBackdropEnabled(m_renderer->backdropEnabled());
     exporter.resize(vw, vh);
 
     // Frames go straight into ffmpeg through a pipe instead of a temporary

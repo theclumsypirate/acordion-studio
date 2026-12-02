@@ -31,6 +31,21 @@ public:
     QColor keyHighlight() const { return m_keyColor; }
     QColor bassHighlight() const { return m_bassColor; }
     bool isReady() const;
+    // The photo behind the instrument. The placement lives in the artwork's
+    // own 1600x900 space: zoom 1 means the photo just covers that frame and
+    // the centre is where the photo's middle sits, so the key polygons stay
+    // valid at every window size.
+    void setBackdrop(const QImage &image);
+    void setBackdropPlacement(float zoom, const QPointF &center);
+    void setBackdropEnabled(bool enabled);
+    QImage backdrop() const { return m_backdrop; }
+    // The instrument without its studio wall, for the editor's live preview.
+    QImage artwork() const { return m_cutout.isNull() ? m_baseImg : m_cutout; }
+    bool backdropEnabled() const { return m_backdropEnabled; }
+    float backdropZoom() const { return m_backdropZoom; }
+    QPointF backdropCenter() const { return m_backdropCenter; }
+    // Fills a 1600x900 canvas with the backdrop as the widget would show it.
+    void paintCanvas(QPainter &p, const QSizeF &canvas) const;
     int primitiveCount() const;
     QImage grabFramebuffer() const;
 
@@ -39,12 +54,25 @@ protected:
     void resizeEvent(QResizeEvent *event) override;
 
 private:
+    // What goes on the stage: the opaque picture by itself, the cut-out as soon
+    // as a photo is behind it.
+    const QImage &stageArt() const { return (m_backdropEnabled && !m_cutout.isNull()) ? m_cutout : m_baseImg; }
     void renderScene(QPainter &p) const;
     // Union of every black key polygon at the current widget size; a white key
     // highlight subtracts it so the black keys in front stay black.
     QRegion blackKeysRegion() const;
 
     QImage m_baseImg;
+    // The same artwork with the grey wall removed. It is only drawn when a
+    // backdrop is set, so the plain stage keeps the opaque picture (and the
+    // page behind it can never show through).
+    QImage m_cutout;
+    // Only drawn while `backdropEnabled` is on, which happens as soon as a
+    // photo is set and turns off again when it is removed.
+    QImage m_backdrop;
+    bool m_backdropEnabled = false;
+    float m_backdropZoom = 1.f;
+    QPointF m_backdropCenter{800, 450};
     QHash<QString, QPolygonF> m_keyPoly, m_blackKeyPoly;
     // One polygon per bass button, in key_map.json order (row major).
     QVector<QPolygonF> m_bassPolyById;
