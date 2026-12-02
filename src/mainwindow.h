@@ -6,6 +6,7 @@
 #include <QLabel>
 #include <QTimer>
 #include <QSet>
+#include <QStandardPaths>
 #include <atomic>
 #include <thread>
 #include "renderer.h"
@@ -191,4 +192,9 @@ private:
     // two hands get. Used both when a file loads and when the arrangement
     // setting changes under it.
     QString midiInfoLine() const;
+    // File dialogs open where the last pick was made, per kind of file, so a
+    // second person on the same machine does not land in the first one's
+    // folders. Each user has their own settings, so each keeps their own.
+    QString lastDir(const QString &key, QStandardPaths::StandardLocation fallback) const;
+    void rememberDir(const QString &key, const QString &file);
 };

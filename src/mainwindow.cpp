@@ -815,11 +815,26 @@ QWidget *MainWindow::buildBackdropCard(QWidget *page) {
     return card;
 }
 
+QString MainWindow::lastDir(const QString &key, QStandardPaths::StandardLocation fallback) const {
+    const QString saved = QSettings("Acordion", "Studio").value("paths/" + key).toString();
+    // A folder can be moved or deleted between runs; the usual place is a much
+    // better answer than a dialog that opens on nothing.
+    if (!saved.isEmpty() && QDir(saved).exists()) return saved;
+    return QStandardPaths::writableLocation(fallback);
+}
+
+void MainWindow::rememberDir(const QString &key, const QString &file) {
+    const QString folder = QFileInfo(file).absolutePath();
+    if (folder.isEmpty() || !QDir(folder).exists()) return;
+    QSettings("Acordion", "Studio").setValue("paths/" + key, folder);
+}
+
 void MainWindow::chooseBackdrop() {
-    const QString start = QStandardPaths::writableLocation(QStandardPaths::PicturesLocation);
+    const QString start = lastDir("backdrop", QStandardPaths::PicturesLocation);
     const QString file = QFileDialog::getOpenFileName(this, "Choose a background picture", start,
         "Images (*.png *.jpg *.jpeg *.webp *.bmp)");
     if (file.isEmpty()) return;
+    rememberDir("backdrop", file);
     const QImage photo(file);
     if (photo.isNull()) {
         setStatus("That picture could not be opened", QColor(0xF5A524));
@@ -1225,7 +1240,7 @@ void MainWindow::bassClicked(int id) {
 
 void MainWindow::importMidi() {
     const QString path = QFileDialog::getOpenFileName(
-            this, "Open a MIDI file", QStandardPaths::writableLocation(QStandardPaths::MusicLocation),
+            this, "Open a MIDI file", lastDir("midi", QStandardPaths::MusicLocation),
             "MIDI files (*.mid *.midi);;All files (*)");
     if (path.isEmpty()) return;
     loadMidiFile(path);
@@ -1239,6 +1254,9 @@ bool MainWindow::loadMidiFile(const QString &path) {
         setStatus(error, QColor(0xF5A524));
         return false;
     }
+    // However the file got here, dropped or picked, the next Open starts in the
+    // folder it came from.
+    rememberDir("midi", path);
     m_midiPlayer->setArrange(arrangeMidi());
     refreshMidiUi();
     setStatus(midiInfoLine() + " \u00b7 press Play");
@@ -1525,10 +1543,13 @@ void MainWindow::exportVideo() {
         setStatus("Loading sounds\u2026");
         return;
     }
-    QString out = QFileDialog::getSaveFileName(this, "Export video", "accordion.mp4",
+    const QString suggested =
+            QDir(lastDir("export", QStandardPaths::MoviesLocation)).filePath("accordion.mp4");
+    QString out = QFileDialog::getSaveFileName(this, "Export video", suggested,
                                                "MP4 video (*.mp4);;WebM video (*.webm)");
     if (out.isEmpty()) return;
     if (!QFileInfo(out).suffix().size()) out += ".mp4";
+    rememberDir("export", out);
     double start = 0.0, end = -1.0;
     if (!askExportRange(&start, &end)) return;
     exportToFile(out, start, end);
