@@ -33,6 +33,10 @@ Bass: Cmaj Gmaj Cmaj Gmaj Cmaj Gmaj Cmaj Gmaj Cmaj Gmaj Cmaj Gmaj Cmaj Gmaj Cmaj
 
 `Melody:` and `Bass:` are optional labels; the **TEMPO** field sets the speed
 
+> [!TIP]
+> Feel free to experiment with the Bass format however you like.
+
+
 
 ## Run the GUI
 
