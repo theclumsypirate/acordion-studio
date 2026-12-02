@@ -60,6 +60,8 @@ public:
     void bassNoteOn(const QString &kind, const QString &root, float velocity = 0.9f);
     void bassNoteOff(const QString &kind, const QString &root);
     void bassChordOn(const QStringList &notes, float velocity = 0.8f);
+    // Releases only the left hand; a held melody keeps sounding.
+    void bassOff();
     void allOff();
     void process(float *out, int frames, int sampleRate);
     // Renders the song offline; when *cancel becomes true the loop stops,

@@ -436,6 +436,15 @@ void AudioEngine::bassChordOn(const QStringList &notes, float velocity) {
     bassNoteOn(kind, notes.first(), velocity);
 }
 
+// Ends the left hand alone, so a melody note that is still held keeps
+// sounding while the bass and chord of the beat are released.
+void AudioEngine::bassOff() {
+    if (m_initializing) return;
+    if (m_synth && m_api)
+        for (int key : m_bassActive) m_api->noteoff(m_synth, 1, key);
+    m_bassActive.clear();
+}
+
 void AudioEngine::allOff() {
     if (m_initializing) return;
     if (m_synth && m_api) {
@@ -478,7 +487,10 @@ bool AudioEngine::renderSong(const QVector<Theory::SongEvent> &song, int bpm,
     QVector<SchedEvent> events;
     for (const Theory::SongEvent &e : song) {
         long long on = (long long)(e.beat * beat * rate);
-        long long off = on + (long long)(0.9 * beat * rate);
+        // A note written as "D3[3]" rings for its whole length; a plain token
+        // keeps the old short gap, which leaves room between repeated notes.
+        const double melodyBeats = e.length > 1.0 ? e.length * 0.96 : 0.9;
+        long long off = on + (long long)(melodyBeats * beat * rate);
         for (const QString &n : e.melody) {
             int midi = Theory::noteToMidi(n);
             if (midi < 0) continue;

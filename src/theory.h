@@ -99,11 +99,33 @@ inline int parseNoteToken(QString t) {
 // A song token only counts as a note when the *whole* token is one.  Without
 // this test any word that happens to start with A-G becomes a note, so a label
 // ("Bass:") or a stray word in the text made a random note start mid-song.
+// How long one note may be held, in beats. Written music tops out at the
+// maxima (an octuple whole note: eight whole notes, so 32 beats in 4/4), and
+// holding a single key for longer than that is not a note any more, so the
+// bracket length stops at the same place.
+inline int maxNoteBeats() { return 32; }
+
+// "D3[3]" means the D is held for three beats. The length lives in brackets at
+// the very end of the token and is taken out here, so the rest of the parser
+// sees a plain note. Returns 0 when the token carries no length.
+inline double takeNoteBeats(QString *token) {
+    static const QRegularExpression re(QStringLiteral("\\[(\\d{1,2})\\]$"));
+    const QRegularExpressionMatch m = re.match(*token);
+    if (!m.hasMatch()) return 0.0;
+    token->chop(m.capturedLength(0));
+    return std::clamp(m.captured(1).toInt(), 1, maxNoteBeats());
+}
+
+// A song token only counts as a note when the *whole* token is one. Without
+// this test any word that happens to start with A-G becomes a note, so a label
+// ("Bass:") or a stray word in the text made a random note start mid-song.
 inline bool isMelodyToken(const QString &t) {
     static const QRegularExpression re(
         QStringLiteral("^(?:do|re|mi|fa|sol|la|si|[a-g])(?:#|b)?\\d{0,2}[.,;]?$"),
         QRegularExpression::CaseInsensitiveOption);
-    return re.match(t.trimmed()).hasMatch();
+    QString tok = t.trimmed();
+    takeNoteBeats(&tok); // "D3[4]" is still the note D3
+    return re.match(tok).hasMatch();
 }
 
 inline bool isBassToken(const QString &t) {
@@ -116,6 +138,8 @@ inline bool isBassToken(const QString &t) {
 struct SongEvent {
     double beat;
     QStringList melody;
+    // Beats the melody is held, from "D3[3]". A plain token is one beat.
+    double length = 1.0;
     QStringList bass;
     QString bassToken;   // the chord or bass note as written, e.g. "Cmaj" or "G2"
 };
@@ -358,12 +382,19 @@ inline QVector<SongEvent> parseSong(const QString &melodyLine, const QString &ba
         e.beat = i;
         if (i < m.size()) {
             QString tok = m[i];
-            double dur = 1.0;
+            // The old "note:3" spelling is still read so songs typed before
+            // the brackets existed keep working.
+            double beats = 1.0;
             int colon = tok.indexOf(':');
-            if (colon > 0) { dur = tok.mid(colon + 1).toDouble(); tok = tok.left(colon); }
+            if (colon > 0) { beats = tok.mid(colon + 1).toDouble(); tok = tok.left(colon); }
             tok = clean(tok);
+            const double marked = takeNoteBeats(&tok);
+            if (marked > 0) beats = marked;
             int midi = isMelodyToken(tok) ? parseNoteToken(tok) : -1;
-            if (midi >= 0) e.melody = {midiToNote(midi)};
+            if (midi >= 0) {
+                e.melody = {midiToNote(midi)};
+                e.length = std::clamp(beats, 1.0, (double)maxNoteBeats());
+            }
         }
         if (i < b.size()) {
             QString tok = clean(b[i]);

@@ -34,6 +34,19 @@ One note per beat:
 Tokens are split on whitespace, so there is one note per beat. Trailing
 punctuation (`,`, `.`, `;`) is ignored, which keeps hand-typed lines readable.
 
+A note can be held for more than one beat: put the length in brackets
+right after it. The line still moves one beat per token, so the held note
+rings over the tokens that follow it.
+
+```
+Melody: D3[2] E3[2] F3 G3[4]
+```
+
+`D3[2]` sounds D3 for two beats, `G3[4]` for four. Any length from 1 to 32
+beats is accepted (32 is the longest note value written in music, the
+maxima, an octuple whole note); a larger number is capped there and `[0]`
+counts as 1. A token without brackets keeps the old one-beat length.
+
 ## Bass line
 
 One Stradella chord (or single note) per beat:

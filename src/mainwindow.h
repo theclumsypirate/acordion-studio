@@ -93,6 +93,13 @@ private:
     void refreshBassHighlight();
 
     Renderer *m_renderer = nullptr;
+    // Melody notes written with a length ("D3[3]") that are still sounding,
+    // so the next beat does not cut them and the drawn keys keep glowing.
+    QSet<QString> m_melodyHeld;
+    // Which hold owns each of those notes, so an older release timer cannot
+    // stop a key that was struck again in the meantime.
+    QHash<QString, int> m_melodyHeldGen;
+    int m_holdGeneration = 0;
     AudioEngine m_audio;
     std::thread m_audioLoader;             // only while the SoundFonts load
     std::atomic<bool> m_audioLoading{false};

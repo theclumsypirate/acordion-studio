@@ -342,7 +342,8 @@ QWidget *MainWindow::buildPerformPage() {
     s->setSpacing(8);
     QLabel *songTitle = new QLabel("Song", song);
     songTitle->setObjectName("h2");
-    QLabel *songHint = new QLabel("One token per beat \u00b7 a Melody: or Bass: label is optional", song);
+    QLabel *songHint = new QLabel(
+            "One token per beat \u00b7 D3[3] holds that note for three beats", song);
     songHint->setObjectName("sub");
     songHint->setWordWrap(true);
     s->addWidget(songTitle);
@@ -355,7 +356,7 @@ QWidget *MainWindow::buildPerformPage() {
     m_melody->setPlainText("Melody: E3 E3 F4 G3 G3 F4 E3 D3 C3 C3 D3 E3 E3 D3 D3 "
                            "E3 E3 F4 G3 G3 F4 E3 D3 C3 C3 D3 E3 D3 C3 C3");
     m_melody->setFixedHeight(88);
-    m_melody->setPlaceholderText("do re mi fa sol la si  \u00b7  E3 F3 G3");
+    m_melody->setPlaceholderText("do re mi fa sol la si  \u00b7  E3 F3 G3, D3[4]");
     s->addWidget(m_melody);
     s->addSpacing(6);
     QLabel *bassLabel = new QLabel("BASS", song);
@@ -571,7 +572,8 @@ QWidget *MainWindow::buildSettingsPage() {
     QHBoxLayout *chips = new QHBoxLayout;
     chips->setSpacing(8);
     const QList<QPair<QString, QString>> accents = {
-        {"Blue", "#4F9DFF"}, {"Teal", "#2FD6C3"}, {"Violet", "#A78BFA"}, {"Amber", "#F5A524"}};
+        {"Blue", "#4F9DFF"}, {"Teal", "#2FD6C3"}, {"Violet", "#A78BFA"}, {"Amber", "#F5A524"},
+        {"Grey", "#8A8F98"}};
     for (const QPair<QString, QString> &a : accents) {
         Fluent::ColorChip *chip = new Fluent::ColorChip(QColor(a.second), look);
         chip->setToolTip(a.first);
@@ -953,6 +955,8 @@ void MainWindow::keyReleaseEvent(QKeyEvent *e) {
 void MainWindow::stop() {
     m_timer.stop();
     ++m_gate; // pending release callbacks belong to the old run
+    m_melodyHeld.clear();
+    m_melodyHeldGen.clear();
     m_bassHoldCount.clear();
     m_audio.allOff();
     m_renderer->setActiveNotes({});
@@ -1036,7 +1040,30 @@ void MainWindow::tick() {
     QSet<QString> active;
     const float melodyVel = 0.82f + ((m_step * 29 + 7) % 9 - 4) * 0.008f;
     for (const QString &n : e.melody) { m_audio.noteOn(n, melodyVel); active.insert(n); }
-    m_renderer->setActiveNotes(active);
+    // "D3[3]" is held, not stabbed: it keeps sounding over the next beats and
+    // is released by its own timer, so the length typed is the length heard.
+    // A plain token still ends with its beat, which keeps a fast line crisp.
+    QSet<QString> holding;
+    if (e.length > 1.0) {
+        holding = active;
+        m_melodyHeld += holding;
+        // The release timer belongs to this hold only. Retriggering the same
+        // key before it ends must not let the older timer cut the newer note.
+        const int holdGen = ++m_holdGeneration;
+        for (const QString &n : holding) m_melodyHeldGen[n] = holdGen;
+        const int holdMs = std::max(60, (int)(beatMs * e.length * 0.96));
+        QTimer::singleShot(holdMs, this, [this, holding, gate, holdGen]() {
+            if (gate != m_gate) return;
+            for (const QString &n : holding) {
+                if (m_melodyHeldGen.value(n) != holdGen) continue;
+                m_melodyHeldGen.remove(n);
+                m_melodyHeld.remove(n);
+                m_audio.noteOff(n);
+            }
+            m_renderer->setActiveNotes(m_melodyHeld);
+        });
+    }
+    m_renderer->setActiveNotes(m_melodyHeld + active);
     // Left hand: bass on the beat, a short chord on the off-beat.
     const QVector<Theory::LeftHandHit> hits =
             Theory::leftHandPattern(e.bassToken, m_step, m_bassStyle);
@@ -1053,14 +1080,18 @@ void MainWindow::tick() {
         for (const QString &l : Theory::bassLabelsForNotes(e.bass)) bassLabels.insert(l);
         setActiveBassIds(bassIdsForLabels(bassLabels));
     }
-    QTimer::singleShot((int)(beatMs * 0.85), this, [this, gate]() {
+    QTimer::singleShot((int)(beatMs * 0.85), this, [this, gate, active, holding]() {
         if (gate != m_gate) return;
-        m_audio.allOff();
-        // These left-hand releases belong to the beat that just ended, so
-        // drop them before the next beat counts its own buttons; otherwise
-        // the previous beat would darken the chords of the new one.
+        // Only the notes that were not written with a length stop here: a held
+        // one is still sounding and must not be cut by the next beat.
+        for (const QString &n : active)
+            if (!holding.contains(n)) m_audio.noteOff(n);
+        // The left hand is short by design, so it ends with the beat either
+        // way. Clearing the counts before the next beat counts its own buttons
+        // keeps the previous beat from darkening the chords of the new one.
+        m_audio.bassOff();
         m_bassHoldCount.clear();
-        this->m_renderer->setActiveNotes({});
+        this->m_renderer->setActiveNotes(m_melodyHeld);
         this->setActiveBassIds({});
     });
     ++m_step;
