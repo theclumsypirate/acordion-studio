@@ -72,6 +72,7 @@ private:
     void setActiveBassIds(const QSet<int> &ids);
     QSet<int> bassIdsForLabels(const QSet<QString> &labels) const;
     void fireLeftHand(const Theory::LeftHandHit &hit, int gate, int holdMs);
+    void refreshBassHighlight();
 
     Renderer *m_renderer = nullptr;
     AudioEngine m_audio;
@@ -102,6 +103,8 @@ private:
     QList<Fluent::ColorChip *> m_keyChips;   // piano highlight presets
     QList<Fluent::ColorChip *> m_bassChips;  // bass highlight presets
     QList<QPushButton *> m_bassButtons;
+    // How many sounding left-hand hits hold each button down at the moment.
+    QHash<int, int> m_bassHoldCount;
     QTimer m_timer;
     QVector<Theory::SongEvent> m_song;
     int m_step = 0;

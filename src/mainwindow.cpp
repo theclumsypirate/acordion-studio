@@ -374,7 +374,7 @@ QWidget *MainWindow::buildBassPage() {
             b->setCheckable(true);
             b->setCursor(Qt::PointingHandCursor);
             b->setFocusPolicy(Qt::NoFocus);
-            b->setToolTip(QString("%1 · %2").arg(kindNames.value(row), label));
+            b->setToolTip(QString("%1 · %2").arg(kindNames.value(row), kinds[row] == "cb" ? label : roots[col]));
             m_bassKinds << kinds[row];
             m_bassRoots << roots[col];
             connect(b, &QPushButton::clicked, this, [this, index]() { bassClicked(index); });
@@ -389,6 +389,12 @@ QWidget *MainWindow::buildBassPage() {
     QLabel *legend = new QLabel("Rows, outermost to bellows: diminished \u00b7 7th \u00b7 minor \u00b7 major \u00b7 bass \u00b7 counterbass", card);
     legend->setObjectName("field");
     cv->addWidget(legend);
+    QLabel *legendNote = new QLabel(
+        "The counterbass row prints the note it sounds: a major third above the "
+        "column, so the C column reads E.", card);
+    legendNote->setObjectName("field");
+    legendNote->setWordWrap(true);
+    cv->addWidget(legendNote);
 
     v->addWidget(card);
     return page;
@@ -682,7 +688,8 @@ void MainWindow::keyReleaseEvent(QKeyEvent *e) {
 
 void MainWindow::stop() {
     m_timer.stop();
-    ++m_gate;                    // pending release callbacks belong to the old run
+    ++m_gate; // pending release callbacks belong to the old run
+    m_bassHoldCount.clear();
     m_audio.allOff();
     m_renderer->setActiveNotes({});
     setActiveBassIds({});
@@ -695,13 +702,17 @@ void MainWindow::bassClicked(int id) {
     // buttons read as the note they sound, chord rows read as the root.
     const QString kind = m_bassKinds[id];
     const QString root = m_bassRoots[id];
-    setActiveBassIds({id});
+    ++m_bassHoldCount[id];
+    refreshBassHighlight();
     m_audio.bassNoteOn(kind, root);
     const int gate = m_gate;
-    QTimer::singleShot(500, this, [this, kind, root, gate]() {
-        if (gate != m_gate) return;   // Stop already silenced this note
+    QTimer::singleShot(500, this, [this, kind, root, gate, id]() {
+        if (gate != m_gate) return; // Stop already silenced this note
         m_audio.bassNoteOff(kind, root);
-        setActiveBassIds({});
+        const int left = m_bassHoldCount.value(id) - 1;
+        if (left > 0) m_bassHoldCount[id] = left;
+        else m_bassHoldCount.remove(id);
+        refreshBassHighlight();
     });
 }
 
@@ -721,15 +732,32 @@ void MainWindow::play() {
 // longer chord keep the bass and the chord stabs separate, the way a Stradella
 // player alternates them.
 void MainWindow::fireLeftHand(const Theory::LeftHandHit &hit, int gate, int holdMs) {
-    if (gate != m_gate) return;   // a newer run (or Stop) owns the keyboard now
+    if (gate != m_gate) return; // a newer run (or Stop) owns the keyboard now
     m_audio.bassNoteOn(hit.kind, hit.root, hit.velocity);
+    // A style can sound two buttons on the same beat (the counterbass and the
+    // chord in Counterbass chord), so each button is counted instead of
+    // replaced: only the last release darkens it, and an earlier one cannot
+    // switch off a button that is still sounding.
     const int id = Theory::stradellaId(hit.kind, hit.root);
-    setActiveBassIds(id >= 0 ? QSet<int>{id} : QSet<int>{});
-    QTimer::singleShot(holdMs, this, [this, hit, gate]() {
+    if (id >= 0) ++m_bassHoldCount[id];
+    refreshBassHighlight();
+    QTimer::singleShot(holdMs, this, [this, hit, gate, id]() {
         if (gate != m_gate) return;
         m_audio.bassNoteOff(hit.kind, hit.root);
-        setActiveBassIds({});
+        if (id >= 0) {
+            const int left = m_bassHoldCount.value(id) - 1;
+            if (left > 0) m_bassHoldCount[id] = left;
+            else m_bassHoldCount.remove(id);
+        }
+        refreshBassHighlight();
     });
+}
+
+void MainWindow::refreshBassHighlight() {
+    QSet<int> ids;
+    for (auto it = m_bassHoldCount.cbegin(); it != m_bassHoldCount.cend(); ++it)
+        if (it.value() > 0) ids.insert(it.key());
+    setActiveBassIds(ids);
 }
 
 void MainWindow::tick() {
@@ -764,6 +792,10 @@ void MainWindow::tick() {
     QTimer::singleShot((int)(beatMs * 0.85), this, [this, gate]() {
         if (gate != m_gate) return;
         m_audio.allOff();
+        // These left-hand releases belong to the beat that just ended, so
+        // drop them before the next beat counts its own buttons; otherwise
+        // the previous beat would darken the chords of the new one.
+        m_bassHoldCount.clear();
         this->m_renderer->setActiveNotes({});
         this->setActiveBassIds({});
     });

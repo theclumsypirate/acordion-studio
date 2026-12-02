@@ -33,9 +33,10 @@ punctuation (`,`, `.`, `;`) is ignored, which keeps hand-typed lines readable.
 
 One Stradella chord (or single note) per beat:
 
-* Chord labels: `C`, `Am`, `G7`, `Cmaj`, `Dmin`, `Fdim`, `Bbmin7`, `Cmaj7`.
-  The long spellings (`Cmaj`, `Amin`) and the short ones (`C`, `Am`) mean the
-  same chord.
+* Chord labels: `C`, `Am`, `Cm7`, `G7`, `Cmaj`, `Dmin`, `Fdim`, `Bbmin7`,
+  `Cmaj7`. The long spellings (`Cmaj`, `Amin`) and the short ones (`C`, `Am`,
+  `Cm`) mean the same chord. The diminished button sounds the four-note
+  diminished seventh (`Cdim` = C, Eb, Gb, Bbb), the same chord `Cdim7` names.
 * A single bass note: `C2`, `G2`.
 * `-` keeps the beat silent.
 
@@ -56,11 +57,12 @@ the melody, and the first beat of the bar carries a little more weight than
 the answering chords. The walk in the default style alternates bar by bar, so
 a repeated chord does not sit on the same row forever.
 
-The alternate bass style keeps the chord on two and four but takes its bass
-notes from the counterbass row instead of the root, which is what players
-mean by "alternate bass" or "counterbass and chord" (R. Stradling, *Fingering
-the Bass*; Accordion Love, *Alternate Bass Technique*). A minor chord still
-walks to the fifth, because the counterbass would clash with the right hand.
+The alternate bass style keeps the chord on two and four but walks the bass
+between the fundamental and the counterbass (a major third up) on every bar,
+the steady `C - CM - E - CM` alternation the bass charts show (R. Stradling,
+*Fingering the Bass*; Accordion Love, *Alternate Bass Technique*). A minor
+chord still walks to the fifth, because the counterbass would clash with the
+right hand.
 
 The counterbass chord style strikes the two buttons together on one and three
 and leaves two and four to the chord alone, following the tango habit of
@@ -76,7 +78,7 @@ touching the song:
 | Style | What the left hand plays |
 | --- | --- |
 | Stradella | Bass, chord, counterbass or fifth, chord. |
-| Alternate bass | Counterbass on one and three, the chord on two and four. |
+| Alternate bass | Fundamental on one, counterbass on three, the chord on two and four. |
 | Counterbass chord | The counterbass and the chord struck together on one and three. |
 | Oom-pah | Bass, chord, fifth, chord. |
 | Waltz | Three beats per bar: bass, chord, chord. |

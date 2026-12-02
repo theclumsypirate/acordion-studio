@@ -10,25 +10,27 @@ namespace Theory {
 
 inline int noteToMidi(const QString &n) {
     if (n.isEmpty()) return -1;
-    QString s = n.trimmed();
-    int i = 0;
-    QString base = s.mid(0, 1).toUpper();
-    ++i;
-    if (i < s.size() && (s[i] == QChar('#') || s[i] == QChar('s'))) { base += QChar('#'); ++i; }
-    else if (i < s.size() && (s[i] == QChar('b'))) { base += QChar('b'); ++i; }
-    int pc = -1;
-    if (base == "C") pc = 0; else if (base == "C#" || base == "Db") pc = 1;
-    else if (base == "D") pc = 2; else if (base == "D#" || base == "Eb") pc = 3;
-    else if (base == "E") pc = 4; else if (base == "E#" || base == "Fb") pc = 5;
-    else if (base == "F") pc = 5; else if (base == "F#" || base == "Gb") pc = 6;
-    else if (base == "G") pc = 7; else if (base == "G#" || base == "Ab") pc = 8;
-    else if (base == "A") pc = 9; else if (base == "A#" || base == "Bb") pc = 10;
-    else if (base == "B") pc = 11;
-    if (pc < 0) return -1;
+    const QString s = n.trimmed();
+    const QChar letter = s.at(0).toUpper();
+    int base = -1;
+    if (letter == 'C') base = 0; else if (letter == 'D') base = 2;
+    else if (letter == 'E') base = 4; else if (letter == 'F') base = 5;
+    else if (letter == 'G') base = 7; else if (letter == 'A') base = 9;
+    else if (letter == 'B') base = 11;
+    if (base < 0) return -1;
+    // Any number of accidentals, so the theoretical column names of a
+    // 120-bass chart (Cb, Fb, Bbb, Cx) still resolve to a real pitch class
+    // instead of dropping the chord.
+    int i = 1;
+    int acc = 0;
+    while (i < s.size() && (s.at(i) == '#' || s.at(i) == 'b' || s.at(i) == 's')) {
+        if (s.at(i) == 'b') --acc; else ++acc;
+        ++i;
+        if (acc > 2 || acc < -2) return -1;
+    }
     bool ok = false;
-    int oct = s.mid(i).toInt(&ok);
-    if (!ok) oct = 4;
-    return 12 * (oct + 1) + pc;
+    const int oct = s.mid(i).toInt(&ok);
+    return 12 * ((ok ? oct : 4) + 1) + base + acc;
 }
 
 inline QString midiToNote(int midi) {
@@ -44,7 +46,11 @@ inline QVector<int> intervals(const QString &quality) {
     if (q == "7" || q == "dom7") return {0, 4, 7, 10};
     if (q == "min7" || q == "m7") return {0, 3, 7, 10};
     if (q == "maj7") return {0, 4, 7, 11};
-    if (q == "dim" || q == "dim7") return {0, 3, 6};
+    // The Stradella diminished button sounds a four-note diminished seventh,
+    // not a triad: C dim = C Eb Gb Bbb (0, 3, 6, 9), the layout shipped with
+    // the 120-bass chart in 120-bass/mapping.py.
+    if (q == "dim" || q == "dim7") return {0, 3, 6, 9};
+    if (q == "aug") return {0, 4, 8};
     if (q == "sus4") return {0, 5, 7};
     return {0, 4, 7};
 }
@@ -102,7 +108,7 @@ inline bool isMelodyToken(const QString &t) {
 
 inline bool isBassToken(const QString &t) {
     static const QRegularExpression re(
-        QStringLiteral("^[a-g](?:#|b)?(?:min7|maj7|dim7|dim|min|maj|m|7)?\\d?[.,;]?$"),
+        QStringLiteral("^[a-g](?:#|b)?(?:min7|maj7|dim7|dim|min|maj|m7|m|7)?\\d?[.,;]?$"),
         QRegularExpression::CaseInsensitiveOption);
     return re.match(t.trimmed()).hasMatch();
 }
@@ -143,6 +149,7 @@ inline bool splitBassToken(const QString &token, QString *root, QString *quality
             return !tok.isEmpty();
         }
     }
+    if (tok.endsWith("m7", Qt::CaseInsensitive)) { tok.chop(2); *quality = "min7"; *root = tok; return !tok.isEmpty(); }
     if (tok.endsWith('m', Qt::CaseInsensitive)) { tok.chop(1); *quality = "min"; *root = tok; return !tok.isEmpty(); }
     if (tok.endsWith('7')) { tok.chop(1); *quality = "7"; *root = tok; return !tok.isEmpty(); }
     if (tok.size() >= 2 && tok.at(tok.size() - 1).isDigit()) {
@@ -180,7 +187,7 @@ inline QStringList bassStyleNames() {
 inline QString bassStyleHint(BassStyle style) {
     switch (style) {
     case BassStyle::AlternateBass:
-        return "Counterbass on one and three, the chord on two and four.";
+        return "The fundamental on one, the counterbass on three, the chord between.";
     case BassStyle::CounterbassChord:
         return "The counterbass and the chord struck together on one and three.";
     case BassStyle::OomPah:
@@ -212,6 +219,12 @@ inline QString bassStyleHint(BassStyle style) {
 // chord the player walks to the fifth instead, otherwise the left hand fights
 // the right one. The walk alternates bar by bar, as most players do, so a
 // repeated chord does not stay on one row forever.
+// Alternate bass: the fundamental on one, the counterbass (a major third up)
+// on three and a short chord on two and four, the steady C - CM - E - CM
+// figure the bass charts show. A minor chord cannot take the major third of
+// its own column, so it walks to the fifth on the bass row instead
+// (Wikipedia, "Stradella bass system"; Accordion Love, "Alternate Bass
+// Technique").
 inline QVector<LeftHandHit> leftHandPattern(const QString &token, int beatIndex,
                                             BassStyle style = BassStyle::Stradella) { 
     QVector<LeftHandHit> hits;
@@ -233,16 +246,20 @@ inline QVector<LeftHandHit> leftHandPattern(const QString &token, int beatIndex,
     }
     switch (style) {
     case BassStyle::AlternateBass:
-        // Alternate bass: the buttons under the chord, not the root. The
-        // counterbass is a major third up, so it only sounds under a major or
-        // dominant chord; a minor chord takes the fifth instead.
-        if (pos % 2 == 0) {
-            const bool cb = majorish;
-            hits.append({cb ? "cb" : "bass", cb ? root : fifthOf(root), 0.0, 0.58,
-                         (pos == 0 ? 1.0f : 0.9f) + wobble});
-        } else {
-            hits.append({chordKind, root, 0.0, 0.45, 0.82f + wobble});
-        }
+    // Alternate bass: the fundamental on one, the counterbass (a major third
+    // up) on three, a short chord on two and four, as the bass charts show it
+    // (C - CM - E - CM). A minor chord cannot take the major third of its own
+    // column, so it walks to the fifth on the bass row instead.
+    if (pos == 0) {
+        hits.append({"bass", root, 0.0, 0.58, 1.0f + wobble});
+    } else if (pos == 2) {
+        hits.append({majorish ? "cb" : "bass", majorish ? root : fifthOf(root), 0.0, 0.58,
+                     0.9f + wobble});
+    } else {
+        hits.append({chordKind, root, 0.0, 0.45, 0.82f + wobble});
+    }
+    return hits;
+    return hits;
         return hits;
     case BassStyle::CounterbassChord:
         // The counterbass row struck together with the chord, the way tango
@@ -356,36 +373,27 @@ inline QVector<SongEvent> parseSong(const QString &melodyLine, const QString &ba
         }
         if (i < b.size()) {
             QString tok = clean(b[i]);
-            if (tok != "-" && isBassToken(tok)) {
+        if (tok != "-" && isBassToken(tok)) {
+            // C = major chord, Am = minor, G7 = dominant, Cdim = diminished,
+            // Am7 = minor seventh, C2 = single bass note. One parser splits the
+            // token for both the notes here and the left hand figure, so the
+            // two can never disagree about "Cm7" or "G7".
+            QString root, quality;
+            bool single = false;
+            if (splitBassToken(tok, &root, &quality, &single)) {
                 e.bassToken = tok;
-                // C = major chord, Am = minor, G7 = dominant, Cdim = diminished,
-                // Am7 = minor seventh, C2 = single bass note
-                // Suffixes are checked before the octave form, otherwise "G7"
-                // would be read as the note G in octave 7 instead of a G7 chord.
-                QString root = tok;
-                QString quality;
-                if (tok.endsWith("min7")) { root.chop(4); quality = "min7"; }
-                else if (tok.endsWith("maj7")) { root.chop(4); quality = "maj7"; }
-                else if (tok.endsWith("dim7")) { root.chop(4); quality = "dim7"; }
-                else if (tok.endsWith("dim")) { root.chop(3); quality = "dim"; }
-                else if (tok.endsWith("min")) { root.chop(3); quality = "min"; }
-                else if (tok.endsWith("maj")) { root.chop(3); quality = "maj"; }
-                else if (tok.endsWith('m')) { root.chop(1); quality = "min"; }
-                else if (tok.endsWith('7')) { root.chop(1); quality = "7"; }
                 if (!quality.isEmpty()) {
                     e.bass = chordNotes(root, quality);
-                } else if (tok.size() >= 2 && tok.at(tok.size()-1).isDigit()) {
-                    int midi = parseNoteToken(tok.left(tok.size() - 1));
-                    if (midi >= 0) {
-                        QString note = midiToNote(midi);
-                        int oct = tok.right(1).toInt();
-                        note = note.left(note.size() - 1) + QString::number(oct);
-                        e.bass = {note};
-                    }
+                } else if (single) {
+                    // A single bass note keeps the octave the player typed:
+                    // "G2" means the G in octave 2, not a whole chord.
+                    const QChar oct = tok.at(tok.size() - 1);
+                    if (oct.isDigit()) e.bass = {root + oct};
                 } else {
-                    e.bass = chordNotes(tok, "maj");
+                    e.bass = chordNotes(root, "maj");
                 }
             }
+        }
         }
         out.append(e);
     }
@@ -463,7 +471,16 @@ inline QStringList bassLabelsForNotes(const QStringList &notes) {
 // is ambiguous because the first twelve columns repeat, so highlight the button
 // from the row and column instead.
 inline int stradellaId(const QString &kind, const QString &root) {
-    const int row = stradellaKinds().indexOf(kind);
+    // The button rows only carry the plain chord names, so a seventh has to
+    // map onto the row that really sounds it: the diminished row is a
+    // diminished seventh and the minor row takes the minor seventh too.
+    QString rowKind = kind;
+    if (rowKind == "maj7") rowKind = "maj";
+    else if (rowKind == "min7") rowKind = "min";
+    else if (rowKind == "dom7") rowKind = "7";
+    else if (rowKind == "dim7") rowKind = "dim";
+    else if (rowKind == "aug") rowKind = "maj";
+    const int row = stradellaKinds().indexOf(rowKind);
     const QString name = noteNameOf(root);
     const int col = stradellaRoots().indexOf(name);
     if (row < 0 || col < 0) return -1;
