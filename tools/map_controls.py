@@ -139,8 +139,8 @@ bass_marks = [to_gltf(b["pos"]) for b in M["bass"]]
 # way the printed 120-bass charts draw it: A#, D#, G#, C# and then the flats
 # Gb, Cb, Fb, Bbb at the far end. The marked C bass button sits on the sixth
 # column and the last four columns repeat the notes of the first four.
-roots = ["B", "E", "A", "D", "G", "C", "F", "Bb", "Eb", "Ab",
-         "Db", "Gb", "Cb", "Fb", "Bbb", "D", "G", "C", "F", "Bb"]
+roots = ["A#", "D#", "G#", "C#", "F#", "B", "E", "A", "D", "G",
+         "C", "F", "Bb", "Eb", "Ab", "Db", "Gb", "Cb", "Fb", "Bbb"]
 # Real 120-bass Stradella rows, from the outward edge towards the bellows:
 # diminished, 7th, minor, major, fundamental bass and counterbass. The .blend
 # names its rows differently (min/min7/2), but the geometry is a standard
@@ -153,15 +153,15 @@ PITCH_CLASS = {"C": 0, "C#": 1, "Db": 1, "D": 2, "D#": 3, "Eb": 3, "E": 4,
 
 
 def bass_label(kind, root):
-    # The chart names the far columns with flats (Bb, Cb, Fb, Bbb) while
-    # every label is spelled as a pitch class, so Cb reads as B and so on.
-    name = NOTE_NAMES[PITCH_CLASS[root]]
+    # Labels keep the spelling the row prints (Bb, Cb, Fb, Bbb): A# and Bb
+    # are two different buttons sounding one pitch, exactly like Cb and B,
+    # so folding them onto one spelling would merge two buttons.
     if kind == "bass":
-        return name + "2"
+        return root + "2"
     if kind == "cb":
         # counterbass buttons sound a major third above the column root
         return NOTE_NAMES[(PITCH_CLASS[root] + 4) % 12]
-    return name + kind
+    return root + kind
 
 
 labels = [bass_label(k, r) for k in kinds for r in roots]

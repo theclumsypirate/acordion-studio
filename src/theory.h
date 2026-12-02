@@ -406,8 +406,8 @@ inline QStringList stradellaRoots() {
     // last, so the row of buttons walks the circle of fifths the way the
     // printed 120-bass charts draw it (A#, D#, G#, C#, ... and Gb, Cb, Fb,
     // Bbb at the far end). The chart in 120-bass/mapping.py is the reference.
-    static const QStringList roots = {"B","E","A","D","G","C","F","Bb","Eb","Ab",
-                                      "Db","Gb","Cb","Fb","Bbb","D","G","C","F","Bb"};
+    static const QStringList roots = {"A#","D#","G#","C#","F#","B","E","A","D","G",
+                                      "C","F","Bb","Eb","Ab","Db","Gb","Cb","Fb","Bbb"};
     return roots;
 }
 
@@ -417,14 +417,14 @@ inline QStringList stradellaKinds() {
 
 // Counterbass buttons are single notes a major third above the column root,
 // so their label is the note they actually sound (C column -> E). Chord
-// labels are spelled as a pitch class plus the row, never as a flat, so the
-// Cb, Fb and Bbb columns still match the B, E and A buttons.
+// labels keep the spelling the row prints (Bb, Eb, ... Cb, Fb, Bbb): two
+// columns can share a pitch class, but they are different buttons.
 inline QString bassLabel(const QString &kind, const QString &root) {
- const QString r = noteNameOf(root);
+ const QString r = root;
  if (kind == "bass") return r + "2";
  if (kind == "cb") {
  static const char *names[] = {"C","C#","D","D#","E","F","F#","G","G#","A","A#","B"};
- int m = noteToMidi(r);
+ int m = noteToMidi(noteNameOf(root));
  if (m < 0) return r;
  return QString(names[(m + 4) % 12]);
  }
@@ -482,12 +482,12 @@ inline int stradellaId(const QString &kind, const QString &root) {
     else if (rowKind == "dim7") rowKind = "dim";
     else if (rowKind == "aug") rowKind = "maj";
     const int row = stradellaKinds().indexOf(rowKind);
-    // The chart spells part of the row with flats (Bb, Eb, ... Cb, Fb, Bbb)
-    // while the chord parser hands us sharp names, so fall back to the pitch
-    // class when the spelling itself is not one of the column names.
+    // A# and Bb are two different buttons sounding the same pitch, so the
+    // spelling the song uses wins; only an unknown spelling falls back to
+    // the pitch class.
     const QStringList roots = stradellaRoots();
-    QString name = noteNameOf(root);
-    int col = roots.indexOf(name);
+    int col = roots.indexOf(root);
+    if (col < 0) col = roots.indexOf(noteNameOf(root));
     if (col < 0) {
         const int pc = noteToMidi(root) % 12;
         for (int i = 0; i < roots.size(); ++i) {
