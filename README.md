@@ -17,6 +17,21 @@ Stradella buttons and keeps its own rhythm.
 
 </div>
 
+<p align="center">
+  <table>
+    <tr>
+      <td align="center" style="border: none; font-size: 1.5em; font-weight: bold;">
+        Watch it on
+      </td>
+      <td align="center" style="border: none;">
+        <a href="https://youtu.be/KHauhS7-ZN8" target="_blank">
+          <img src="docs/youtube-logo.webp" alt="Watch on YouTube" width="30%">
+        </a>
+      </td>
+    </tr>
+  </table>
+</p>
+
 ## Documentation
 
 * [Song format](docs/song-format.md)
