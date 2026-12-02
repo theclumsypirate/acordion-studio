@@ -20,9 +20,20 @@ if(NOT PORTAUDIO_INCLUDE_DIR OR NOT PORTAUDIO_LIBRARY)
   message(FATAL_ERROR "PortAudio development files not found")
 endif()
 
-find_package(OpenCV REQUIRED)
+# The fast CLI and OpenCV are tooling for this machine only; the app itself
+# needs neither, and an AppImage must not carry them.
+option(ACORDION_WITH_CLI "Build the game pad tools: the fast CLI and the capture (needs OpenCV)" ON)
+if(ACORDION_WITH_CLI)
+  find_package(OpenCV REQUIRED)
+  add_subdirectory(src/cli_fast)
+endif()
 
-add_subdirectory(src/cli_fast)
+# Where the samples, pictures and maps are found at run time. An installed app
+# points at its own folder instead of the build machine's checkout.
+set(ACORDION_ASSET_DIR "${CMAKE_CURRENT_SOURCE_DIR}/assets" CACHE STRING
+    "Folder holding the samples, pictures and maps")
+set(ACORDION_RES_DIR "${CMAKE_CURRENT_SOURCE_DIR}" CACHE STRING
+    "Folder holding the splash screen and the app icon")
 
 add_executable(acordion-qt
   src/main.cpp
@@ -35,21 +46,24 @@ add_executable(acordion-qt
 )
 target_include_directories(acordion-qt PRIVATE src ${PORTAUDIO_INCLUDE_DIR})
 target_compile_definitions(acordion-qt PRIVATE
-  ASSET_DIR="${CMAKE_CURRENT_SOURCE_DIR}/assets"
-  APP_SPLASH="${CMAKE_CURRENT_SOURCE_DIR}/splash_screen.jpg"
-  APP_ICON="${CMAKE_CURRENT_SOURCE_DIR}/icon.jpg")
+  ASSET_DIR="${ACORDION_ASSET_DIR}"
+  APP_SPLASH="${ACORDION_RES_DIR}/splash_screen.jpg"
+  APP_ICON="${ACORDION_RES_DIR}/icon.jpg")
 target_link_libraries(acordion-qt PRIVATE
   Qt6::Core Qt6::Gui Qt6::Widgets Qt6::OpenGL Qt6::OpenGLWidgets
   ${PORTAUDIO_LIBRARY} Threads::Threads
 )
 
-add_executable(acordion-capture
-  src/main_capture.cpp
-  src/offscreen.cpp
-  src/audio.cpp
-)
-target_include_directories(acordion-capture PRIVATE src ${EGL_INCLUDE_DIR} ${PORTAUDIO_INCLUDE_DIR})
-target_compile_definitions(acordion-capture PRIVATE ASSET_DIR="${CMAKE_CURRENT_SOURCE_DIR}/assets")
-target_link_libraries(acordion-capture PRIVATE
-  Qt6::Core Qt6::Gui ${PORTAUDIO_LIBRARY} ${EGL_LIBRARY} ${GL_LIBRARY} Threads::Threads
-)
+if(ACORDION_WITH_CLI)
+  # Screenshot capture is a tool for this machine, never part of a release.
+  add_executable(acordion-capture
+    src/main_capture.cpp
+    src/offscreen.cpp
+    src/audio.cpp
+  )
+  target_include_directories(acordion-capture PRIVATE src ${EGL_INCLUDE_DIR} ${PORTAUDIO_INCLUDE_DIR})
+  target_compile_definitions(acordion-capture PRIVATE ASSET_DIR="${ACORDION_ASSET_DIR}")
+  target_link_libraries(acordion-capture PRIVATE
+    Qt6::Core Qt6::Gui ${PORTAUDIO_LIBRARY} ${EGL_LIBRARY} ${GL_LIBRARY} Threads::Threads
+  )
+endif()

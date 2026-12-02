@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Acordion Studio
+GenericName=Accordion player
+Comment=Play the accordion, load MIDI files and export the performance
+Exec=acordion-qt
+Icon=acordion-studio
+Terminal=false
+Categories=AudioVideo;Audio;Music;
+Keywords=accordion;midi;music;soundfont;
+StartupWMClass=acordion-qt

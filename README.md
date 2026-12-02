@@ -56,6 +56,11 @@ Bass: Cmaj Gmaj Cmaj Gmaj Cmaj Gmaj Cmaj Gmaj Cmaj Gmaj Cmaj Gmaj Cmaj Gmaj Cmaj
 
 Grab the latest AppImage from [GitHub Releases](https://github.com/theclumsypirate/acordion-studio/releases/latest)
 
+or build it yourself with the **AppImage** workflow in the Actions tab: it runs
+on GitHub's machines, and the file it produces already carries Qt, the artwork
+and the sound font, FluidSynth and ffmpeg, so it opens with nothing installed.
+On a machine without FUSE, run it with `--appimage-extract-and-run`.
+
 ## Sounds
 
 Under **Appearance → Sound presets**, you can choose between two right-hand presets:

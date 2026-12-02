@@ -1,0 +1,216 @@
+# Builds the desktop application as one self-contained AppImage: Qt, the
+# accordion artwork, the Stradella sound font, FluidSynth and ffmpeg all travel
+# inside it, so the file opens on a fresh machine with nothing installed.
+#
+# Left out on purpose: the Blender models (*.glb), the optional MS Basic set
+# (*.sf3) and every command line tool.
+name: AppImage
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag, e.g. linux-v1.0.0 (empty = build only)"
+        required: false
+        default: ""
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  appimage:
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Resolve version
+        env:
+          TAG: ${{ inputs.tag }}
+        run: |
+          if [ -z "$TAG" ]; then
+            VERSION="dev-$(git rev-parse --short HEAD)"
+          else
+            VERSION="${TAG#linux-}"
+            VERSION="${VERSION#v}"
+            if ! [[ "$VERSION" =~ ^[0-9]+([.][0-9]+)*$ ]]; then
+              echo "Invalid tag: $TAG" >&2
+              exit 1
+            fi
+          fi
+          echo "VERSION=${VERSION}" >> "$GITHUB_ENV"
+
+      - name: Install Qt
+        uses: jurplel/install-qt-action@v4
+        with:
+          version: "6.6.3"
+          cache: true
+
+      - name: Install build and bundling tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential cmake ninja-build pkg-config patchelf wget \
+            portaudio19-dev libgl1-mesa-dev libegl1-mesa-dev \
+            libxkbcommon-x11-0 libxcb-cursor0 libfontconfig1 libfuse2 \
+            libfluidsynth3 pax-utils imagemagick
+
+      - name: Build the application
+        run: |
+          set -e
+          cmake -S . -B build -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DACORDION_WITH_CLI=OFF \
+            -DACORDION_ASSET_DIR=assets \
+            -DACORDION_RES_DIR=.
+          cmake --build build --target acordion-qt -j2
+
+      - name: Fetch a static ffmpeg for the export
+        run: |
+          wget -q -O ffmpeg.tar.xz \
+            https://johnvansickle.com/ffmpeg/releases/ffmpeg-release-amd64-static.tar.xz
+          tar -xf ffmpeg.tar.xz
+          install -m 0755 ffmpeg-*-amd64-static/ffmpeg ffmpeg
+
+      - name: Download AppImage tools
+        run: |
+          wget -q -O linuxdeploy.AppImage \
+            https://github.com/linuxdeploy/linuxdeploy/releases/download/continuous/linuxdeploy-x86_64.AppImage
+          wget -q -O linuxdeploy-plugin-qt-x86_64.AppImage \
+            https://github.com/linuxdeploy/linuxdeploy-plugin-qt/releases/download/continuous/linuxdeploy-plugin-qt-x86_64.AppImage
+          chmod +x linuxdeploy.AppImage linuxdeploy-plugin-qt-x86_64.AppImage
+
+      - name: Prepare AppDir
+        run: |
+          mkdir -p AppDir/usr/bin \
+                   AppDir/usr/share/applications \
+                   AppDir/usr/share/icons/hicolor/512x512/apps
+          install -m 0755 build/acordion-qt AppDir/usr/bin/
+          install -m 0755 ffmpeg AppDir/usr/bin/
+          # Artwork, maps and the sound font the app opens at start up. The
+          # Blender models and the optional MS Basic set are not shipped.
+          rsync -a --exclude '*.glb' --exclude '*.sf3' --exclude '*.desktop' \
+            assets/ AppDir/assets/
+          install -m 0644 splash_screen.jpg icon.jpg LICENSE AppDir/
+          convert icon.jpg -resize 512x512 \
+            AppDir/usr/share/icons/hicolor/512x512/apps/acordion-studio.png
+          cp AppDir/usr/share/icons/hicolor/512x512/apps/acordion-studio.png \
+            AppDir/acordion-studio.png
+          install -m 0644 assets/acordion-studio.desktop AppDir/usr/share/applications/
+
+
+      - name: Bundle FluidSynth and everything it opens
+        run: |
+          # The app loads FluidSynth with dlopen at run time, so no linker ever
+          # asks for it and the deploy tool would not see it either.
+          install -d AppDir/usr/lib
+          install -m 0644 /usr/lib/x86_64-linux-gnu/libfluidsynth.so.3 AppDir/usr/lib/
+          lddtree -l /usr/lib/x86_64-linux-gnu/libfluidsynth.so.3 | sort -u | while read -r lib; do
+            [ -f "$lib" ] || continue
+            case "$(basename "$lib")" in
+              libc.so*|libm.so*|libdl.so*|libpthread.so*|librt.so*|ld-linux*|libgcc_s*|libstdc++*) continue ;;
+              libGL*|libEGL*|libGLX*|libgbm*|libdrm*|libva*|libcuda*|libnvidia*|libvulkan*) continue ;;
+              libasound*|libpulse*|libjack*|libpipewire*|libsystemd*) continue ;;
+            esac
+            cp -n "$lib" AppDir/usr/lib/ 2>/dev/null || true
+          done
+          test -n "$(find AppDir/usr/lib -name 'libfluidsynth.so.3' -print -quit)"
+
+      - name: Deploy Qt and its libraries
+        run: |
+          QMAKE="$(command -v qmake6 || command -v qmake)" \
+          ./linuxdeploy.AppImage --appdir AppDir \
+            --executable AppDir/usr/bin/acordion-qt \
+            --desktop-file AppDir/usr/share/applications/acordion-studio.desktop \
+            --icon-file AppDir/usr/share/icons/hicolor/512x512/apps/acordion-studio.png \
+            --plugin qt
+
+      - name: Keep only the libraries the app ships with
+        run: |
+          # The graphics drivers, the sound server and the audio backends belong
+          # to the machine that runs the AppImage; a copied one usually breaks
+          # the very thing it tries to provide.
+          find AppDir -type f \( \
+            -name 'libGL*' -o -name 'libEGL*' -o -name 'libGLX*' -o -name 'libgbm*' -o \
+            -name 'libdrm*' -o -name 'libva*' -o -name 'libcuda*' -o -name 'libnvidia*' -o \
+            -name 'libvulkan*' -o -name 'libasound*' -o -name 'libpulse*' -o \
+            -name 'libjack*' -o -name 'libpipewire*' -o -name 'libsystemd*' \
+            \) -delete
+          # Nothing outside the window belongs in a player.
+          rm -rf AppDir/usr/translations AppDir/usr/lib/qt6/qml AppDir/usr/lib/qt6/plugins/sqldrivers
+          test -x AppDir/usr/bin/ffmpeg
+          test -n "$(find AppDir/usr/lib -name 'libfluidsynth.so.3' -print -quit)"
+
+      - name: Write the launcher
+        run: |
+          cat > AppDir/AppRun <<'EOF'
+          #!/bin/sh
+          # The app looks for its artwork and sounds next to the working
+          # directory, and an AppImage mounts somewhere new on every run.
+          HERE="$(dirname "$(readlink -f "$0")")"
+          cd "$HERE" || exit 1
+          # ffmpeg, which draws the exported video, rides next to the app and is
+          # started by name, so it has to be first on the path.
+          PATH="$HERE/usr/bin:$PATH"
+          export PATH
+          exec "$HERE/usr/bin/acordion-qt" "$@"
+          EOF
+          chmod +x AppDir/AppRun
+      - name: Pack the AppImage
+        env:
+          LDAI_OUTPUT: Acordion-Studio-x86_64.AppImage
+          OUTPUT: Acordion-Studio-x86_64.AppImage
+        run: |
+          set -e
+          # AppImages must be readable by everyone, or the packer refuses them.
+          chmod -R a+rX AppDir
+          ./linuxdeploy.AppImage --appdir AppDir --output appimage
+
+      - name: Rename the file
+        run: |
+          mv Acordion-Studio-x86_64.AppImage \
+             "Acordion-Studio-v${VERSION}-x86_64.AppImage"
+
+      - name: Check the AppImage carries what it needs
+        run: |
+          set -e
+          "./Acordion-Studio-v${VERSION}-x86_64.AppImage" --appimage-extract > /dev/null
+          if LD_LIBRARY_PATH="$PWD/squashfs-root/usr/lib" \
+               ldd squashfs-root/usr/bin/acordion-qt | grep -q 'not found'; then
+            echo "The AppImage is missing libraries" >&2
+            exit 1
+          fi
+          test -f squashfs-root/assets/stradella_extended.sf2
+          test -x squashfs-root/usr/bin/ffmpeg
+          ! find squashfs-root -name '*.glb' | grep -q .
+
+      - name: Create tag
+        if: ${{ inputs.tag != '' }}
+        env:
+          TAG: ${{ inputs.tag }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git tag -a "${TAG}" -m "Release ${TAG}"
+          git push origin "${TAG}"
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: acordion-studio-v${{ env.VERSION }}-appimage
+          path: Acordion-Studio-v${{ env.VERSION }}-x86_64.AppImage
+          if-no-files-found: error
+
+      - name: Attach to the release
+        if: ${{ inputs.tag != '' }}
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          gh release create "$TAG" \
+            "Acordion-Studio-v${VERSION}-x86_64.AppImage" \
+            --title "Acordion Studio $TAG" \
+            --notes "Linux build of Acordion Studio." \
+            || gh release upload "$TAG" "Acordion-Studio-v${VERSION}-x86_64.AppImage" --clobber
+
