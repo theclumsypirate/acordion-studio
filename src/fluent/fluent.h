@@ -197,4 +197,79 @@ private:
     int m_radius = 12;
 };
 
+// Horizontal track with two handles for picking a time range, e.g. the part of
+// a song that should go into a video. Values are seconds.
+class RangeSlider : public QWidget {
+    Q_OBJECT
+public:
+    explicit RangeSlider(QWidget *parent = nullptr);
+    void setMaximum(double seconds);
+    void setMinimumSpan(double seconds);
+    void setTicks(int count);
+    void setValues(double start, double end);
+    double start() const { return m_start; }
+    double end() const { return m_end; }
+    QSize sizeHint() const override;
+signals:
+    void valuesChanged(double start, double end);
+protected:
+    void paintEvent(QPaintEvent *event) override;
+    void mousePressEvent(QMouseEvent *event) override;
+    void mouseMoveEvent(QMouseEvent *event) override;
+    void mouseReleaseEvent(QMouseEvent *event) override;
+    void keyPressEvent(QKeyEvent *event) override;
+    void enterEvent(QEnterEvent *event) override;
+    void leaveEvent(QEvent *event) override;
+private:
+    QRectF trackRect() const;
+    double valueAt(qreal x) const;
+    qreal pixelAt(double seconds) const;
+    double spanGap() const;
+    void dragTo(qreal x);
+    void nudge(int handle, double seconds);
+    double m_max = 1.0;
+    double m_start = 0.0;
+    double m_end = 1.0;
+    double m_minSpan = 0.5;
+    int m_ticks = 0;
+    int m_drag = 0;
+    int m_hover = 0;
+    int m_focus = 2;
+};
+
+// Single handle track showing where playback is, and a shaded band for the
+// range that would be exported.
+class Playhead : public QWidget {
+    Q_OBJECT
+public:
+    explicit Playhead(QWidget *parent = nullptr);
+    void setDuration(double seconds);
+    void setPosition(double seconds);
+    void setRange(double start, double end);
+    double position() const { return m_pos; }
+    QSize sizeHint() const override;
+signals:
+    void seeking(double seconds);
+    void seekReleased(double seconds);
+protected:
+    void paintEvent(QPaintEvent *event) override;
+    void mousePressEvent(QMouseEvent *event) override;
+    void mouseMoveEvent(QMouseEvent *event) override;
+    void mouseReleaseEvent(QMouseEvent *event) override;
+    void keyPressEvent(QKeyEvent *event) override;
+    void enterEvent(QEnterEvent *event) override;
+    void leaveEvent(QEvent *event) override;
+private:
+    QRectF trackRect() const;
+    double valueAt(qreal x) const;
+    qreal pixelAt(double seconds) const;
+    void jump(qreal x, bool released);
+    double m_duration = 1.0;
+    double m_pos = 0.0;
+    double m_rangeStart = -1.0;
+    double m_rangeEnd = -1.0;
+    bool m_drag = false;
+    bool m_hover = false;
+};
+
 } // namespace Fluent

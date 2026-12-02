@@ -5,6 +5,7 @@
 #include <QEvent>
 #include <QFontDatabase>
 #include <QFontMetricsF>
+#include <QKeyEvent>
 #include <QLinearGradient>
 #include <QMouseEvent>
 #include <QStyle>
@@ -715,6 +716,335 @@ void RoundedOverlay::paintEvent(QPaintEvent *) {
     p.setPen(QPen(alpha(t.stroke, t.dark ? 200 : 255), 1));
     p.setBrush(Qt::NoBrush);
     p.drawPath(inner);
+}
+
+// ---------------------------------------------------------------- RangeSlider
+
+RangeSlider::RangeSlider(QWidget *parent) : QWidget(parent) {
+    setMinimumHeight(30);
+    setMinimumWidth(200);
+    setFocusPolicy(Qt::StrongFocus);
+    setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+    setCursor(Qt::PointingHandCursor);
+    setMouseTracking(true);
+}
+
+void RangeSlider::setMaximum(double seconds) {
+    m_max = qMax(0.1, seconds);
+    setValues(m_start, m_end);
+}
+
+void RangeSlider::setMinimumSpan(double seconds) {
+    m_minSpan = qMax(0.0, seconds);
+    setValues(m_start, m_end);
+}
+
+void RangeSlider::setTicks(int count) {
+    m_ticks = qMax(0, count);
+    update();
+}
+
+// Keeps the handles ordered and at least the minimum span apart, so the range
+// can never collapse to nothing.
+void RangeSlider::setValues(double start, double end) {
+    const double gap = spanGap();
+    if (end - start < gap) end = start + gap;
+    if (end > m_max) {
+        end = m_max;
+        start = qMax(0.0, m_max - gap);
+    }
+    start = qBound(0.0, start, qMax(0.0, m_max - gap));
+    end = qBound(start + gap, end, m_max);
+    if (qFuzzyCompare(start + 1.0, m_start + 1.0) && qFuzzyCompare(end + 1.0, m_end + 1.0)) return;
+    m_start = start;
+    m_end = end;
+    update();
+    emit valuesChanged(m_start, m_end);
+}
+
+double RangeSlider::spanGap() const {
+    return qMin(m_minSpan, m_max * 0.5);
+}
+
+QSize RangeSlider::sizeHint() const {
+    return QSize(320, 30);
+}
+
+// Two handles need room to be grabbed, so the track stops a handle and a half
+// short of both edges of the widget.
+QRectF RangeSlider::trackRect() const {
+    const qreal inset = 11.0;
+    const qreal y = height() / 2.0 - 2.0;
+    return QRectF(inset, y, qMax(0.0, width() - inset * 2), 4.0);
+}
+
+qreal RangeSlider::pixelAt(double seconds) const {
+    const QRectF t = trackRect();
+    if (m_max <= 0.0) return t.left();
+    return t.left() + qBound(0.0, seconds, m_max) / m_max * t.width();
+}
+
+double RangeSlider::valueAt(qreal x) const {
+    const QRectF t = trackRect();
+    if (t.width() <= 0.0) return 0.0;
+    return qBound(0.0, (x - t.left()) / t.width() * m_max, m_max);
+}
+
+void RangeSlider::paintEvent(QPaintEvent *) {
+    QPainter p(this);
+    p.setRenderHint(QPainter::Antialiasing, true);
+    const Palette &t = pal();
+    const QRectF track = trackRect();
+    if (track.width() <= 0.0) return;
+    const qreal a = pixelAt(m_start);
+    const qreal b = pixelAt(m_end);
+
+    p.setPen(Qt::NoPen);
+    p.setBrush(t.dark ? QColor(255, 255, 255, 28) : QColor(0, 0, 0, 22));
+    p.drawRoundedRect(track, 2, 2);
+    p.setBrush(isEnabled() ? t.accent : t.textFaint);
+    p.drawRoundedRect(QRectF(a, track.top(), qMax(2.0, b - a), track.height()), 2, 2);
+
+    // Beat marks: faint, drawn inside the lit part only, so they help the eye
+    // find a bar without turning the track into a ruler.
+    if (m_ticks > 1) {
+        p.setBrush(t.dark ? QColor(0, 0, 0, 70) : QColor(255, 255, 255, 90));
+        for (int i = 1; i < m_ticks; ++i) {
+            const qreal x = pixelAt(m_max * i / m_ticks);
+            if (x < a + 2 || x > b - 2) continue;
+            p.drawRect(QRectF(x, track.top() + 1, 1, track.height() - 2));
+        }
+    }
+
+    for (int handle = 1; handle <= 2; ++handle) {
+        const qreal x = handle == 1 ? a : b;
+        const qreal grow = (m_hover == handle || m_focus == handle) ? 1.5 : 0.0;
+        const QRectF grip(x - 5.0 - grow, height() / 2.0 - 8.0 - grow,
+                          10.0 + grow * 2, 16.0 + grow * 2);
+        p.setPen(Qt::NoPen);
+        p.setBrush(QColor(0, 0, 0, t.dark ? 90 : 40));
+        p.drawEllipse(grip.translated(0, 1));
+        p.setBrush(t.dark ? QColor(0xF2, 0xF2, 0xF2) : QColor(0xFF, 0xFF, 0xFF));
+        p.drawEllipse(grip);
+        if (m_focus == handle && hasFocus()) {
+            p.setPen(QPen(t.accent, 1.5));
+            p.setBrush(Qt::NoBrush);
+            p.drawEllipse(grip.adjusted(-2, -2, 2, 2));
+        }
+    }
+}
+
+void RangeSlider::mousePressEvent(QMouseEvent *event) {
+    if (event->button() != Qt::LeftButton) return;
+    const qreal x = event->position().x();
+    m_drag = qAbs(x - pixelAt(m_start)) <= qAbs(x - pixelAt(m_end)) ? 1 : 2;
+    m_focus = m_drag;
+    setFocus(Qt::MouseFocusReason);
+    dragTo(x);
+}
+
+void RangeSlider::mouseMoveEvent(QMouseEvent *event) {
+    const qreal x = event->position().x();
+    if (m_drag) {
+        dragTo(x);
+        return;
+    }
+    const int near = qAbs(x - pixelAt(m_start)) <= qAbs(x - pixelAt(m_end)) ? 1 : 2;
+    const int hover = qAbs(x - pixelAt(near == 1 ? m_start : m_end)) <= 10.0 ? near : 0;
+    if (hover != m_hover) {
+        m_hover = hover;
+        setCursor(hover ? Qt::SizeHorCursor : Qt::PointingHandCursor);
+        update();
+    }
+}
+
+void RangeSlider::mouseReleaseEvent(QMouseEvent *event) {
+    if (event->button() != Qt::LeftButton) return;
+    m_drag = 0;
+}
+
+void RangeSlider::dragTo(qreal x) {
+    const double value = valueAt(x);
+    const double gap = spanGap();
+    if (m_drag == 1) m_start = qBound(0.0, value, m_end - gap);
+    else m_end = qBound(m_start + gap, value, m_max);
+    update();
+    emit valuesChanged(m_start, m_end);
+}
+
+void RangeSlider::nudge(int handle, double seconds) {
+    const double gap = spanGap();
+    if (handle == 1) m_start = qBound(0.0, m_start + seconds, m_end - gap);
+    else m_end = qBound(m_start + gap, m_end + seconds, m_max);
+    update();
+    emit valuesChanged(m_start, m_end);
+}
+
+// Tab moves between the two handles; once one is picked, the arrows move it,
+// a second at a time and a tenth of a second with Shift, the way a timeline
+// is usually edited without the mouse.
+void RangeSlider::keyPressEvent(QKeyEvent *event) {
+    const double step = (event->modifiers() & Qt::ShiftModifier) ? 0.1 : 1.0;
+    switch (event->key()) {
+    case Qt::Key_Tab:
+        m_focus = m_focus == 1 ? 2 : 1;
+        update();
+        return;
+    case Qt::Key_Left:
+        nudge(m_focus == 2 ? 2 : 1, -step);
+        return;
+    case Qt::Key_Right:
+        nudge(m_focus == 2 ? 2 : 1, step);
+        return;
+    default:
+        QWidget::keyPressEvent(event);
+    }
+}
+
+void RangeSlider::enterEvent(QEnterEvent *event) {
+    m_hover = 0;
+    QWidget::enterEvent(event);
+}
+
+void RangeSlider::leaveEvent(QEvent *event) {
+    m_hover = 0;
+    setCursor(Qt::PointingHandCursor);
+    update();
+    QWidget::leaveEvent(event);
+}
+
+// ----------------------------------------------------------------- Playhead
+
+Playhead::Playhead(QWidget *parent) : QWidget(parent) {
+    setMinimumHeight(26);
+    setMinimumWidth(160);
+    setFocusPolicy(Qt::StrongFocus);
+    setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+    setCursor(Qt::PointingHandCursor);
+    setMouseTracking(true);
+}
+
+void Playhead::setDuration(double seconds) {
+    m_duration = qMax(0.1, seconds);
+    if (m_pos > m_duration) m_pos = m_duration;
+    update();
+}
+
+void Playhead::setPosition(double seconds) {
+    const double value = qBound(0.0, seconds, m_duration);
+    if (qFuzzyCompare(value + 1.0, m_pos + 1.0)) return;
+    m_pos = value;
+    update();
+}
+
+void Playhead::setRange(double start, double end) {
+    m_rangeStart = start;
+    m_rangeEnd = end;
+    update();
+}
+
+QSize Playhead::sizeHint() const {
+    return QSize(320, 26);
+}
+
+QRectF Playhead::trackRect() const {
+    const qreal inset = 7.0;
+    const qreal y = height() / 2.0 - 2.0;
+    return QRectF(inset, y, qMax(0.0, width() - inset * 2), 4.0);
+}
+
+qreal Playhead::pixelAt(double seconds) const {
+    const QRectF t = trackRect();
+    if (m_duration <= 0.0) return t.left();
+    return t.left() + qBound(0.0, seconds, m_duration) / m_duration * t.width();
+}
+
+double Playhead::valueAt(qreal x) const {
+    const QRectF t = trackRect();
+    if (t.width() <= 0.0) return 0.0;
+    return qBound(0.0, (x - t.left()) / t.width() * m_duration, m_duration);
+}
+
+void Playhead::paintEvent(QPaintEvent *) {
+    QPainter p(this);
+    p.setRenderHint(QPainter::Antialiasing, true);
+    const Palette &t = pal();
+    const QRectF track = trackRect();
+    if (track.width() <= 0.0) return;
+    p.setPen(Qt::NoPen);
+    p.setBrush(t.dark ? QColor(255, 255, 255, 28) : QColor(0, 0, 0, 22));
+    p.drawRoundedRect(track, 2, 2);
+    if (m_rangeEnd > m_rangeStart) {
+        const qreal a = pixelAt(m_rangeStart);
+        const qreal b = pixelAt(m_rangeEnd);
+        p.setBrush(alpha(t.accent, 120));
+        p.drawRoundedRect(QRectF(a, track.top(), qMax(2.0, b - a), track.height()), 2, 2);
+    }
+    const qreal played = pixelAt(m_pos);
+    p.setBrush(t.accent);
+    p.drawRoundedRect(QRectF(track.left(), track.top(), qMax(0.0, played - track.left()), track.height()), 2, 2);
+    const qreal grow = (m_hover || m_drag) ? 1.5 : 0.0;
+    const QRectF knob(played - 5.0 - grow, height() / 2.0 - 8.0 - grow, 10.0 + grow * 2, 16.0 + grow * 2);
+    p.setPen(Qt::NoPen);
+    p.setBrush(QColor(0, 0, 0, t.dark ? 90 : 40));
+    p.drawEllipse(knob.translated(0, 1));
+    p.setBrush(t.dark ? QColor(0xF2, 0xF2, 0xF2) : QColor(0xFF, 0xFF, 0xFF));
+    p.drawEllipse(knob);
+}
+
+void Playhead::jump(qreal x, bool released) {
+    m_pos = valueAt(x);
+    update();
+    emit seeking(m_pos);
+    if (released) emit seekReleased(m_pos);
+}
+
+void Playhead::mousePressEvent(QMouseEvent *event) {
+    if (event->button() != Qt::LeftButton) return;
+    m_drag = true;
+    setFocus(Qt::MouseFocusReason);
+    jump(event->position().x(), false);
+}
+
+void Playhead::mouseMoveEvent(QMouseEvent *event) {
+    if (m_drag) {
+        jump(event->position().x(), false);
+        return;
+    }
+    if (!m_hover) {
+        m_hover = true;
+        update();
+    }
+}
+
+void Playhead::mouseReleaseEvent(QMouseEvent *event) {
+    if (event->button() != Qt::LeftButton || !m_drag) return;
+    m_drag = false;
+    emit seekReleased(m_pos);
+}
+
+void Playhead::keyPressEvent(QKeyEvent *event) {
+    const double step = (event->modifiers() & Qt::ShiftModifier) ? 0.1 : 1.0;
+    if (event->key() == Qt::Key_Left || event->key() == Qt::Key_Right) {
+        m_pos = qBound(0.0, m_pos + (event->key() == Qt::Key_Left ? -step : step), m_duration);
+        update();
+        emit seeking(m_pos);
+        emit seekReleased(m_pos);
+        return;
+    }
+    QWidget::keyPressEvent(event);
+}
+
+void Playhead::enterEvent(QEnterEvent *event) {
+    m_hover = true;
+    update();
+    QWidget::enterEvent(event);
+}
+
+void Playhead::leaveEvent(QEvent *event) {
+    m_hover = false;
+    update();
+    QWidget::leaveEvent(event);
 }
 
 } // namespace Fluent
