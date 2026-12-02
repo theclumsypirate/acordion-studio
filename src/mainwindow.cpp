@@ -649,7 +649,17 @@ QWidget *MainWindow::buildSettingsPage() {
     midiRow->setSpacing(16);
     QVBoxLayout *midiText = new QVBoxLayout;
     midiText->setSpacing(2);
-    QLabel *arrangeName = new QLabel("Arrange for the accordion \u00b7 experimental", midiCard);
+    // The settings card wears the same amber warning the header shows, so the
+    // experimental state is obvious before the switch is even touched.
+    QHBoxLayout *arrangeTitleRow = new QHBoxLayout;
+    arrangeTitleRow->setSpacing(10);
+    QLabel *arrangeName = new QLabel("Arrange for the accordion", midiCard);
+    Fluent::WarningPill *arrangeTag = new Fluent::WarningPill("experimental", midiCard);
+    arrangeTag->setToolTip("Still being tuned. When switched on, the MIDI file may not sound "
+                           "accurate, and the header warns about it while it is on.");
+    arrangeTitleRow->addWidget(arrangeName, 0, Qt::AlignVCenter);
+    arrangeTitleRow->addWidget(arrangeTag, 0, Qt::AlignVCenter);
+    arrangeTitleRow->addStretch(1);
     QLabel *arrangeHint = new QLabel("Still being tuned: the result depends on the piece and may "
                                      "differ from what an accordionist would choose. It plays the "
                                      "melody alone in the right hand and the chords as Stradella "
@@ -658,7 +668,7 @@ QWidget *MainWindow::buildSettingsPage() {
                                      midiCard);
     arrangeHint->setObjectName("sub");
     arrangeHint->setWordWrap(true);
-    midiText->addWidget(arrangeName);
+    midiText->addLayout(arrangeTitleRow);
     midiText->addWidget(arrangeHint);
     m_arrangeSwitch = new Fluent::ToggleSwitch(midiCard);
     m_arrangeSwitch->setObjectName("arrangeSwitch");
