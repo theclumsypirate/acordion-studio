@@ -2,7 +2,7 @@
 #include <QWidget>
 #include <QColor>
 #include <QImage>
-#include <QRegion>
+#include <QPainterPath>
 #include <QPolygonF>
 #include <QSet>
 #include <QString>
@@ -58,9 +58,15 @@ private:
     // as a photo is behind it.
     const QImage &stageArt() const { return (m_backdropEnabled && !m_cutout.isNull()) ? m_cutout : m_baseImg; }
     void renderScene(QPainter &p) const;
-    // Union of every black key polygon at the current widget size; a white key
-    // highlight subtracts it so the black keys in front stay black.
-    QRegion blackKeysRegion() const;
+    // A black key takes the shape of the drawn key: the lit area is the dark
+    // pixels of the artwork inside the polygon, feathered, so no straight edge
+    // of the polygon can show. A white key is a soft strip that stops at the
+    // black keys in front of it, or a flat one when the chord is big enough to
+    // read as a single hand.
+    void drawBlackKey(QPainter &p, const QPolygonF &poly) const;
+    void drawWhiteKey(QPainter &p, const QPolygonF &poly, int notes) const;
+    // The artwork at the widget size, cached for the key masks above.
+    const QImage &scaledArt() const;
 
     QImage m_baseImg;
     // The same artwork with the grey wall removed. It is only drawn when a
@@ -76,8 +82,8 @@ private:
     QHash<QString, QPolygonF> m_keyPoly, m_blackKeyPoly;
     // One polygon per bass button, in key_map.json order (row major).
     QVector<QPolygonF> m_bassPolyById;
-    mutable QRegion m_blackRegion;
-    mutable QSize m_blackRegionSize{-1, -1};
+    mutable QImage m_artScaled;
+    mutable QSize m_artScaledSize{-1, -1};
     QSet<QString> m_activeNotes;
     QSet<int> m_activeBass;
     QColor m_keyColor{90, 180, 255};    // light blue, piano keys
