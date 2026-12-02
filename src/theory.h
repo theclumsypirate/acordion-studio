@@ -176,11 +176,10 @@ inline QString fifthOf(const QString &root) {
 
 // Which left-hand figure the player wants.  The song only names the chord; the
 // style decides how the bass row and the chord rows are used.
-enum class BassStyle { Stradella, AlternateBass, CounterbassChord, OomPah, Waltz, March,
-                      BassOnly, ChordsOnly };
+enum class BassStyle { Stradella, AlternateBass, BassChord, OomPah, Waltz, March, BassOnly, ChordsOnly };
 
 inline QStringList bassStyleNames() {
-    return {"Stradella", "Alternate bass", "Counterbass chord", "Oom-pah", "Waltz",
+    return {"Stradella", "Alternate bass", "Bass chord", "Oom-pah", "Waltz",
             "March", "Bass only", "Chords only"};
 }
 
@@ -188,8 +187,8 @@ inline QString bassStyleHint(BassStyle style) {
     switch (style) {
     case BassStyle::AlternateBass:
         return "The fundamental on one, the counterbass on three, the chord between.";
-    case BassStyle::CounterbassChord:
-        return "The counterbass on one and three, the chord on two and four, no fundamental.";
+    case BassStyle::BassChord:
+        return "The fundamental on one and three, the chord on two and four.";
     case BassStyle::OomPah:
         return "Root on one, chord on two, fifth on three, chord on four.";
     case BassStyle::Waltz:
@@ -259,13 +258,13 @@ inline QVector<LeftHandHit> leftHandPattern(const QString &token, int beatIndex,
         hits.append({chordKind, root, 0.0, 0.45, 0.82f + wobble});
     }
     return hits;
-    case BassStyle::CounterbassChord:
-        // Counterbass on one and three, the chord on two and four, and never
-        // the fundamental: the counterbass is the button immediately left of
-        // the chord on the instrument, a major third above the column. The
-        // chord row follows the quality the song writes (major or minor).
+    case BassStyle::BassChord:
+        // The plainest left hand there is: the fundamental of the column on
+        // one and three, the chord the song writes on two and four. No
+        // counterbass and no fifth, so the seeds stay on the same two rows
+        // as the downbeat and the highlight never walks away from the chord.
         if (pos % 2 == 0) {
-            hits.append({"cb", root, 0.0, 0.58, (pos == 0 ? 1.0f : 0.9f) + wobble});
+            hits.append({"bass", root, 0.0, 0.58, (pos == 0 ? 1.0f : 0.9f) + wobble});
         } else {
             hits.append({chordKind, root, 0.0, 0.45, 0.82f + wobble});
         }

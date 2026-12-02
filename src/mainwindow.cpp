@@ -275,7 +275,10 @@ QWidget *MainWindow::buildPerformPage() {
     for (const QString &name : Theory::bassStyleNames()) m_styleBox->addItem(name);
     // The style is stored by name, not by index, so a new style added to the
     // list does not silently turn a saved "Waltz" into something else.
-    const QString savedStyle = QSettings("Acordion", "Studio").value("song/bassStyle").toString();
+    QString savedStyle = QSettings("Acordion", "Studio").value("song/bassStyle").toString();
+    // The style used to be called "Counterbass chord"; keep a saved session
+    // pointing at the figure it names now.
+    if (savedStyle == "Counterbass chord") savedStyle = "Bass chord";
     const int savedIndex = Theory::bassStyleNames().indexOf(savedStyle);
     m_bassStyle = static_cast<Theory::BassStyle>(
             qBound(0, savedIndex < 0 ? 0 : savedIndex, Theory::bassStyleNames().size() - 1));
@@ -734,10 +737,10 @@ void MainWindow::play() {
 void MainWindow::fireLeftHand(const Theory::LeftHandHit &hit, int gate, int holdMs) {
     if (gate != m_gate) return; // a newer run (or Stop) owns the keyboard now
     m_audio.bassNoteOn(hit.kind, hit.root, hit.velocity);
-    // A style can sound two buttons on the same beat (the counterbass and the
-    // chord in Counterbass chord), so each button is counted instead of
-    // replaced: only the last release darkens it, and an earlier one cannot
-    // switch off a button that is still sounding.
+    // Every button is counted instead of replaced, so a release can only
+    // darken a button when nothing else still holds it down; two hits that
+    // land on the same button (or on the same beat) cannot switch each
+    // other off.
     const int id = Theory::stradellaId(hit.kind, hit.root);
     if (id >= 0) ++m_bassHoldCount[id];
     refreshBassHighlight();
