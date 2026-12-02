@@ -64,10 +64,11 @@ the steady `C - CM - E - CM` alternation the bass charts show (R. Stradling,
 chord still walks to the fifth, because the counterbass would clash with the
 right hand.
 
-The counterbass chord style strikes the two buttons together on one and three
-and leaves two and four to the chord alone, following the tango habit of
-sounding "the basses & chords played together" that Accordion Life Academy
-describes for the Nuevo Tango.
+The counterbass chord style never sounds the fundamental: it alternates the
+counterbass, the button immediately left of the chord (a major third above the
+column), on one and three with the chord on two and four, the way tango players
+move between the bass button beside the chord and the chord itself (Accordion
+Life Academy, Nuevo Tango).
 
 Single notes (`C2`) are held as one bass note and get no chord, which is handy
 for the last beat of a piece.
@@ -79,7 +80,7 @@ touching the song:
 | --- | --- |
 | Stradella | Bass, chord, counterbass or fifth, chord. |
 | Alternate bass | Fundamental on one, counterbass on three, the chord on two and four. |
-| Counterbass chord | The counterbass and the chord struck together on one and three. |
+| Counterbass chord | Counterbass on one and three, the chord on two and four, no fundamental. |
 | Oom-pah | Bass, chord, fifth, chord. |
 | Waltz | Three beats per bar: bass, chord, chord. |
 | March | Bass on one and three, a chord on two and four. |

@@ -189,7 +189,7 @@ inline QString bassStyleHint(BassStyle style) {
     case BassStyle::AlternateBass:
         return "The fundamental on one, the counterbass on three, the chord between.";
     case BassStyle::CounterbassChord:
-        return "The counterbass and the chord struck together on one and three.";
+        return "The counterbass on one and three, the chord on two and four, no fundamental.";
     case BassStyle::OomPah:
         return "Root on one, chord on two, fifth on three, chord on four.";
     case BassStyle::Waltz:
@@ -259,20 +259,15 @@ inline QVector<LeftHandHit> leftHandPattern(const QString &token, int beatIndex,
         hits.append({chordKind, root, 0.0, 0.45, 0.82f + wobble});
     }
     return hits;
-    return hits;
-        return hits;
     case BassStyle::CounterbassChord:
-        // The counterbass row struck together with the chord, the way tango
-        // players thicken the left hand (Accordion Life Academy, "Nuevo
-        // Tango": "the basses & chords are often played together"). No root
-        // bass anywhere: when the chord is minor the fifth takes the place of
-        // the counterbass, for the same reason as in the alternate style.
+        // Counterbass on one and three, the chord on two and four, and never
+        // the fundamental: the counterbass is the button immediately left of
+        // the chord on the instrument, a major third above the column. The
+        // chord row follows the quality the song writes (major or minor).
         if (pos % 2 == 0) {
-            hits.append({majorish ? "cb" : "bass", majorish ? root : fifthOf(root), 0.0, 0.58,
-                         (pos == 0 ? 1.0f : 0.9f) + wobble});
-            hits.append({chordKind, root, 0.0, 0.5, (pos == 0 ? 0.8f : 0.74f) + wobble});
+            hits.append({"cb", root, 0.0, 0.58, (pos == 0 ? 1.0f : 0.9f) + wobble});
         } else {
-            hits.append({chordKind, root, 0.0, 0.45, 0.78f + wobble});
+            hits.append({chordKind, root, 0.0, 0.45, 0.82f + wobble});
         }
         return hits;
     case BassStyle::BassOnly:
