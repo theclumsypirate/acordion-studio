@@ -346,7 +346,7 @@ QWidget *MainWindow::buildPerformPage() {
     QLabel *songTitle = new QLabel("Song", song);
     songTitle->setObjectName("h2");
     QLabel *songHint = new QLabel(
-            "One token per beat \u00b7 D3[3] holds that note for three beats", song);
+            "One token per beat \u00b7 D3[3] holds that note \u00b7 [Dm] plays a chord", song);
     songHint->setObjectName("sub");
     songHint->setWordWrap(true);
     s->addWidget(songTitle);
@@ -359,7 +359,7 @@ QWidget *MainWindow::buildPerformPage() {
     m_melody->setPlainText("Melody: E3 E3 F4 G3 G3 F4 E3 D3 C3 C3 D3 E3 E3 D3 D3 "
                            "E3 E3 F4 G3 G3 F4 E3 D3 C3 C3 D3 E3 D3 C3 C3");
     m_melody->setFixedHeight(88);
-    m_melody->setPlaceholderText("do re mi fa sol la si  \u00b7  E3 F3 G3, D3[4]");
+    m_melody->setPlaceholderText("do re mi fa sol la si  \u00b7  E3 F3 G3, D3[4] \u00b7 [Dm] [D7] [Cmaj7]");
     s->addWidget(m_melody);
     s->addSpacing(6);
     QLabel *bassLabel = new QLabel("BASS", song);

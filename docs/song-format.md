@@ -55,6 +55,37 @@ note held on: `D3 D3*2` is D3 for three beats, not a second attack. Two
 plain tokens are still two separate notes, so a repeated line keeps its
 pulse.
 
+## Chords in the melody
+
+A chord is written between brackets, one chord per beat, and every note of
+it is struck at once on the right-hand keyboard:
+
+```text
+Melody: C4 [Dm] E4 [G7] [Cmaj7] F4
+```
+
+The brackets are what marks a chord: without them `Dm` would read as the
+note D with a stray `m` after it, so nothing is guessed.
+
+Any chord symbol a musician writes is understood:
+
+* triads: `[C]` `[Cm]` `[Cdim]` `[Caug]` `[Csus4]` `[Csus2]` `[C5]`
+* sevenths: `[C7]` `[Cmaj7]` `[Cm7]` `[Cm7b5]` `[Cdim7]` `[CmMaj7]`
+* extensions: `[C6]` `[Cm6]` `[C9]` `[Cmaj9]` `[Cm9]` `[Cadd9]` `[C11]`
+  `[C13]` `[Cm13]`
+* alterations: `[C7b9]` `[C7#9]` `[C7#11]` `[C7b5]` `[C7#5]` `[C7sus4]` `[Calt]`
+* slash chords: `[C/E]` `[Dm/F]` `[G/B]` put the note after the slash under
+  the chord
+
+A chord of more than four notes is voiced the way a right hand plays it: the
+fifth is dropped and the root, third, seventh and colour note are kept, so
+`[Bb13]` sounds Bb, D, Ab and G and not six keys at once. The whole chord is
+moved by octaves to stay on the printed keyboard; single notes of it are
+never moved on their own, so the written voicing survives.
+
+A chord takes the same lengths as a note: `[Dm][2]` or `[Dm]*2` holds it
+for two beats.
+
 ## Bass line
 
 One Stradella chord (or single note) per beat:

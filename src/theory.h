@@ -63,6 +63,125 @@ inline QStringList chordNotes(const QString &root, const QString &quality = "maj
     return out;
 }
 
+// Chord qualities as a musician writes them, and as the tonal library spells
+// them: "Cmaj7", "F#m7b5", "Bb13", "Csus4", "Cmaj9#11". The melody line
+// reads a chord only when it is written between brackets, so [Dm] can never
+// be mistaken for the note D with a suffix.
+inline QVector<int> melodyChordIntervals(QString q) {
+    q = q.trimmed();
+    // "CM7" is a major seventh while "Cm7" is a minor seventh, so the
+    // capital M is spelled out before the rest is compared without case.
+    if (q.startsWith('M')) q.replace(0, 1, "maj");
+    if (q.startsWith('-')) q.replace(0, 1, "m");
+    q = q.toLower();
+    q.replace(QString::fromUtf8("\u00b0"), "dim");
+    q.replace(QString::fromUtf8("\u00f8"), "m7b5");
+    q.replace(QString::fromUtf8("\u0394"), "maj7");
+    q.replace("+", "aug");
+    static const QHash<QString, QVector<int>> table = {
+        {"", {0, 4, 7}}, {"maj", {0, 4, 7}}, {"major", {0, 4, 7}},
+        {"5", {0, 7}},
+        {"m", {0, 3, 7}}, {"min", {0, 3, 7}}, {"minor", {0, 3, 7}},
+        {"6", {0, 4, 7, 9}}, {"maj6", {0, 4, 7, 9}}, {"add6", {0, 4, 7, 9}},
+        {"m6", {0, 3, 7, 9}}, {"min6", {0, 3, 7, 9}},
+        {"69", {0, 4, 7, 9, 14}}, {"6/9", {0, 4, 7, 9, 14}},
+        {"m69", {0, 3, 7, 9, 14}}, {"m6/9", {0, 3, 7, 9, 14}},
+        {"7", {0, 4, 7, 10}}, {"dom7", {0, 4, 7, 10}},
+        {"maj7", {0, 4, 7, 11}}, {"ma7", {0, 4, 7, 11}},
+        {"m7", {0, 3, 7, 10}}, {"min7", {0, 3, 7, 10}},
+        {"mmaj7", {0, 3, 7, 11}}, {"mm7", {0, 3, 7, 11}},
+        {"minmaj7", {0, 3, 7, 11}},
+        {"dim", {0, 3, 6}}, {"o", {0, 3, 6}},
+        {"dim7", {0, 3, 6, 9}}, {"o7", {0, 3, 6, 9}},
+        {"m7b5", {0, 3, 6, 10}}, {"min7b5", {0, 3, 6, 10}},
+        {"halfdim", {0, 3, 6, 10}}, {"halfdim7", {0, 3, 6, 10}},
+        {"hdim7", {0, 3, 6, 10}},
+        {"aug", {0, 4, 8}}, {"aug5", {0, 4, 8}},
+        {"sus", {0, 5, 7}}, {"sus4", {0, 5, 7}},
+        {"sus2", {0, 2, 7}},
+        {"7sus4", {0, 5, 7, 10}}, {"7sus", {0, 5, 7, 10}},
+        {"9", {0, 4, 7, 10, 14}}, {"dom9", {0, 4, 7, 10, 14}},
+        {"maj9", {0, 4, 7, 11, 14}}, {"ma9", {0, 4, 7, 11, 14}},
+        {"m9", {0, 3, 7, 10, 14}}, {"min9", {0, 3, 7, 10, 14}},
+        {"add9", {0, 4, 7, 14}}, {"madd9", {0, 3, 7, 14}},
+        {"11", {0, 4, 7, 10, 14, 17}},
+        {"maj11", {0, 4, 7, 11, 14, 17}},
+        {"m11", {0, 3, 7, 10, 14, 17}}, {"min11", {0, 3, 7, 10, 14, 17}},
+        {"13", {0, 4, 7, 10, 14, 21}},
+        {"maj13", {0, 4, 7, 11, 14, 21}},
+        {"m13", {0, 3, 7, 10, 14, 21}}, {"min13", {0, 3, 7, 10, 14, 21}},
+        {"7b9", {0, 4, 7, 10, 13}}, {"7#9", {0, 4, 7, 10, 15}},
+        {"7#11", {0, 4, 7, 10, 18}}, {"7b5", {0, 4, 6, 10}},
+        {"7#5", {0, 4, 8, 10}}, {"aug7", {0, 4, 8, 10}},
+        {"9#11", {0, 4, 7, 10, 14, 18}},
+        {"alt", {0, 4, 8, 10, 13}}, {"7alt", {0, 4, 8, 10, 13}},
+    };
+    return table.value(q);
+}
+
+// A chord written in the melody line: the root, the quality and an optional
+// slash bass, so "C/E" puts the E under the chord.
+struct ChordSpec {
+    int root = -1;
+    int bass = -1; // the slash note, placed below the chord
+    QVector<int> intervals;
+    bool valid = false;
+};
+
+inline ChordSpec parseChordSymbol(const QString &symbol) {
+    ChordSpec spec;
+    const QString s = symbol.trimmed();
+    if (s.isEmpty()) return spec;
+    const QChar letter = s.at(0).toUpper();
+    if (!QStringLiteral("ABCDEFG").contains(letter)) return spec;
+    QString root(letter);
+    int i = 1;
+    while (i < s.size() && (s.at(i) == '#' || s.at(i) == 'b')) root += s.at(i++);
+    int slash = -1;
+    for (int j = i; j < s.size(); ++j)
+        if (s.at(j) == '/') { slash = j; break; }
+    const QString quality = slash < 0 ? s.mid(i) : s.mid(i, slash - i);
+    const QVector<int> iv = melodyChordIntervals(quality);
+    if (iv.isEmpty()) return spec;
+    spec.root = noteToMidi(root);
+    if (spec.root < 0) return spec;
+    spec.intervals = iv;
+    spec.valid = true;
+    if (slash >= 0) {
+        int bass = noteToMidi(s.mid(slash + 1));
+        if (bass < 0) return spec;
+        while (bass > spec.root) bass -= 12; // the slash note sits underneath
+        spec.bass = bass;
+    }
+    return spec;
+}
+
+inline QStringList chordNoteNames(const ChordSpec &spec) {
+    QStringList out;
+    if (!spec.valid) return out;
+    int root = spec.root;
+    QVector<int> iv = spec.intervals;
+    // A right hand plays four notes, not six: when a chord carries more, the
+    // fifth is dropped and the root, the third, the seventh and the colour
+    // note are kept, which is how a thirteenth is voiced on a keyboard.
+    if (iv.size() > 4) {
+        QVector<int> kept{iv[0], iv[1]};
+        int seventh = iv[2];
+        for (int i = 2; i + 1 < iv.size(); ++i)
+            if (iv[i] == 10 || iv[i] == 11) seventh = iv[i];
+        kept << seventh << iv.last();
+        iv = kept;
+    }
+    // Keep the whole chord inside the keyboard: the octave moves, never a
+    // single note, so the written voicing stays the written voicing.
+    while (*std::max_element(iv.begin(), iv.end()) + root > 84) {
+        root -= 12;
+        if (root < 36) break;
+    }
+    if (spec.bass >= 0 && spec.bass < root) out << midiToNote(spec.bass);
+    for (int s : iv) out << midiToNote(root + s);
+    return out;
+}
 // Solfege / letter note parser used by the song editor
 inline int parseNoteToken(QString t) {
     t = t.trimmed().toLower();
@@ -125,6 +244,11 @@ inline bool isMelodyToken(const QString &t) {
         QRegularExpression::CaseInsensitiveOption);
     QString tok = t.trimmed();
     takeNoteBeats(&tok); // "D3[4]" is still the note D3
+    if (tok.endsWith('*')) tok.chop(1);
+    // A chord between brackets is a melody token too, so the line can mix
+    // plain notes and chords: "C4 [Dm] E4 [G7]".
+    if (tok.startsWith('[') && tok.endsWith(']'))
+        return parseChordSymbol(tok.mid(1, tok.size() - 2)).valid;
     return re.match(tok).hasMatch();
 }
 
@@ -142,6 +266,9 @@ struct SongEvent {
     double length = 1.0;
     // Easier to type than the brackets: "D3*3" holds the note for three beats.
     bool held = false;
+    // The melody of this beat is a chord ("[Dm]"), so the notes sound as one
+    // left-hand-style stab instead of separate melody keys.
+    bool chord = false;
     QStringList bass;
     QString bassToken;   // the chord or bass note as written, e.g. "Cmaj" or "G2"
 };
@@ -395,7 +522,24 @@ inline QVector<SongEvent> parseSong(const QString &melodyLine, const QString &ba
             // "D3*3" is the star form, which reads better with a beamed note
             // than the C array brackets do.
             if (tok.endsWith('*')) tok.chop(1);
-            int midi = isMelodyToken(tok) ? parseNoteToken(tok) : -1;
+            // "[Dm]" or "[Dm]*2" is a chord: every note of it is struck on
+            // the beat, and a bracket without a length is held like a key
+            // that is kept down for the beat.
+            QString chordTok = tok;
+            if (chordTok.startsWith('[') && chordTok.endsWith(']')) {
+                const ChordSpec spec =
+                    parseChordSymbol(chordTok.mid(1, chordTok.size() - 2));
+                if (spec.valid) {
+                    e.melody = chordNoteNames(spec);
+                    e.chord = true;
+                    e.length = marked > 0
+                        ? std::clamp(marked, 1.0, (double)maxNoteBeats())
+                        : (beats > 1.0 ? std::clamp(beats, 1.0, (double)maxNoteBeats())
+                                       : 1.0);
+                    e.held = e.length > 1.0;
+                }
+            }
+            int midi = e.melody.isEmpty() && isMelodyToken(tok) ? parseNoteToken(tok) : -1;
             if (midi >= 0) {
                 e.melody = {midiToNote(midi)};
                 e.length = std::clamp(beats, 1.0, (double)maxNoteBeats());
