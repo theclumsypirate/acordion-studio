@@ -937,12 +937,6 @@ void Playhead::setPosition(double seconds) {
     update();
 }
 
-void Playhead::setRange(double start, double end) {
-    m_rangeStart = start;
-    m_rangeEnd = end;
-    update();
-}
-
 QSize Playhead::sizeHint() const {
     return QSize(320, 26);
 }
@@ -974,12 +968,6 @@ void Playhead::paintEvent(QPaintEvent *) {
     p.setPen(Qt::NoPen);
     p.setBrush(t.dark ? QColor(255, 255, 255, 28) : QColor(0, 0, 0, 22));
     p.drawRoundedRect(track, 2, 2);
-    if (m_rangeEnd > m_rangeStart) {
-        const qreal a = pixelAt(m_rangeStart);
-        const qreal b = pixelAt(m_rangeEnd);
-        p.setBrush(alpha(t.accent, 120));
-        p.drawRoundedRect(QRectF(a, track.top(), qMax(2.0, b - a), track.height()), 2, 2);
-    }
     const qreal played = pixelAt(m_pos);
     p.setBrush(t.accent);
     p.drawRoundedRect(QRectF(track.left(), track.top(), qMax(0.0, played - track.left()), track.height()), 2, 2);

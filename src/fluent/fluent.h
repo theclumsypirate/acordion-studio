@@ -245,7 +245,6 @@ public:
     explicit Playhead(QWidget *parent = nullptr);
     void setDuration(double seconds);
     void setPosition(double seconds);
-    void setRange(double start, double end);
     double position() const { return m_pos; }
     QSize sizeHint() const override;
 signals:
@@ -266,8 +265,6 @@ private:
     void jump(qreal x, bool released);
     double m_duration = 1.0;
     double m_pos = 0.0;
-    double m_rangeStart = -1.0;
-    double m_rangeEnd = -1.0;
     bool m_drag = false;
     bool m_hover = false;
 };
