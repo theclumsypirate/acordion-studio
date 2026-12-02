@@ -402,8 +402,12 @@ inline QVector<SongEvent> parseSong(const QString &melodyLine, const QString &ba
 // column, where the marked C bass button feels under the finger) and the
 // sequence keeps climbing in fifths until the bottom column, D.
 inline QStringList stradellaRoots() {
-    static const QStringList roots = {"C#","G#","D#","A#","F","C","G","D","A","E",
-                                      "B","F#","C#","G#","D#","A#","F","C","G","D"};
+    // Columns top to bottom on the instrument, each one a fourth above the
+    // last, so the row of buttons walks the circle of fifths the way the
+    // printed 120-bass charts draw it (A#, D#, G#, C#, ... and Gb, Cb, Fb,
+    // Bbb at the far end). The chart in 120-bass/mapping.py is the reference.
+    static const QStringList roots = {"B","E","A","D","G","C","F","Bb","Eb","Ab",
+                                      "Db","Gb","Cb","Fb","Bbb","D","G","C","F","Bb"};
     return roots;
 }
 
@@ -412,16 +416,19 @@ inline QStringList stradellaKinds() {
 }
 
 // Counterbass buttons are single notes a major third above the column root,
-// so their label is the note they actually sound (C column -> E).
+// so their label is the note they actually sound (C column -> E). Chord
+// labels are spelled as a pitch class plus the row, never as a flat, so the
+// Cb, Fb and Bbb columns still match the B, E and A buttons.
 inline QString bassLabel(const QString &kind, const QString &root) {
-    if (kind == "bass") return root + "2";
-    if (kind == "cb") {
-        static const char *names[] = {"C","C#","D","D#","E","F","F#","G","G#","A","A#","B"};
-        int m = noteToMidi(root);
-        if (m < 0) return root;
-        return QString(names[(m + 4) % 12]);
-    }
-    return root + kind;
+ const QString r = noteNameOf(root);
+ if (kind == "bass") return r + "2";
+ if (kind == "cb") {
+ static const char *names[] = {"C","C#","D","D#","E","F","F#","G","G#","A","A#","B"};
+ int m = noteToMidi(r);
+ if (m < 0) return r;
+ return QString(names[(m + 4) % 12]);
+ }
+ return r + kind;
 }
 
 inline QStringList stradellaLabels() {
@@ -475,8 +482,18 @@ inline int stradellaId(const QString &kind, const QString &root) {
     else if (rowKind == "dim7") rowKind = "dim";
     else if (rowKind == "aug") rowKind = "maj";
     const int row = stradellaKinds().indexOf(rowKind);
-    const QString name = noteNameOf(root);
-    const int col = stradellaRoots().indexOf(name);
+    // The chart spells part of the row with flats (Bb, Eb, ... Cb, Fb, Bbb)
+    // while the chord parser hands us sharp names, so fall back to the pitch
+    // class when the spelling itself is not one of the column names.
+    const QStringList roots = stradellaRoots();
+    QString name = noteNameOf(root);
+    int col = roots.indexOf(name);
+    if (col < 0) {
+        const int pc = noteToMidi(root) % 12;
+        for (int i = 0; i < roots.size(); ++i) {
+            if (noteToMidi(roots.at(i)) % 12 == pc) { col = i; break; }
+        }
+    }
     if (row < 0 || col < 0) return -1;
     return row * stradellaRoots().size() + col;
 }

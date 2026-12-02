@@ -135,25 +135,33 @@ to_gltf = lambda p: np.array([p[0], p[2], -p[1]])
 key_marks = {k["name"]: to_gltf(k["pos"]) for k in M["keys"]}
 bass_marks = [to_gltf(b["pos"]) for b in M["bass"]]
 
-# 20 columns, top of the picture to the bottom, climbing in fifths: Db at the
-# top, C on the sixth column (the marked C bass button), D on the last one.
-roots = ["C#", "G#", "D#", "A#", "F", "C", "G", "D", "A", "E",
-         "B", "F#", "C#", "G#", "D#", "A#", "F", "C", "G", "D"]
-# Real 120-bass Stradella rows, from the outermost (largest X in the picture)
-# towards the bellows: diminished, 7th, minor, major, fundamental bass and
-# counterbass.  The .blend names its rows differently (min/min7/2), but the
-# geometry is a standard Stradella field.
+# 20 columns, top of the picture to the bottom, along the circle of fifths the
+# way the printed 120-bass charts draw it: A#, D#, G#, C# and then the flats
+# Gb, Cb, Fb, Bbb at the far end. The marked C bass button sits on the sixth
+# column and the last four columns repeat the notes of the first four.
+roots = ["B", "E", "A", "D", "G", "C", "F", "Bb", "Eb", "Ab",
+         "Db", "Gb", "Cb", "Fb", "Bbb", "D", "G", "C", "F", "Bb"]
+# Real 120-bass Stradella rows, from the outward edge towards the bellows:
+# diminished, 7th, minor, major, fundamental bass and counterbass. The .blend
+# names its rows differently (min/min7/2), but the geometry is a standard
+# Stradella field.
 kinds = ["dim", "7", "min", "maj", "bass", "cb"]
 NOTE_NAMES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"]
+PITCH_CLASS = {"C": 0, "C#": 1, "Db": 1, "D": 2, "D#": 3, "Eb": 3, "E": 4,
+ "F": 5, "F#": 6, "Gb": 6, "G": 7, "G#": 8, "Ab": 8, "A": 9, "A#": 10,
+ "Bb": 10, "B": 11, "Cb": 11, "Fb": 4, "Bbb": 9}
 
 
 def bass_label(kind, root):
+    # The chart names the far columns with flats (Bb, Cb, Fb, Bbb) while
+    # every label is spelled as a pitch class, so Cb reads as B and so on.
+    name = NOTE_NAMES[PITCH_CLASS[root]]
     if kind == "bass":
-        return root + "2"
+        return name + "2"
     if kind == "cb":
         # counterbass buttons sound a major third above the column root
-        return NOTE_NAMES[(NOTE_NAMES.index(root) + 4) % 12]
-    return root + kind
+        return NOTE_NAMES[(PITCH_CLASS[root] + 4) % 12]
+    return name + kind
 
 
 labels = [bass_label(k, r) for k in kinds for r in roots]
