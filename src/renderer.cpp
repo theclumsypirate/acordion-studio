@@ -506,38 +506,21 @@ void Renderer::drawBlackKey(QPainter &p, const QPolygonF &poly) const {
 }
 
 void Renderer::drawWhiteKey(QPainter &p, const QPolygonF &poly) const {
-    const QImage &art = scaledArt();
-    if (art.size() != size()) return;
+    // Filled a little inside the outline and without any stroke: the key reads
+    // as lit glass, and nothing draws a straight line over the drawn key.
     const QPolygonF body = scaledAbout(poly, 0.94, 0.94);
-    const QRect box = poly.boundingRect().toAlignedRect().adjusted(-8, -8, 8, 8)
+    const QRect box = poly.boundingRect().toAlignedRect().adjusted(-10, -10, 10, 10)
                           .intersected(QRect(QPoint(0, 0), size()));
     if (box.isEmpty()) return;
-    // The lit area is the lit part of the drawn key. A white key in the picture
-    // is a light grey and a black key is near black, so a threshold on
-    // brightness keeps the highlight off every key that is not pressed: it can
-    // never spill over a sharp, whatever the chord is.
     QImage layer(box.size(), QImage::Format_ARGB32_Premultiplied);
     layer.fill(Qt::transparent);
-    for (int y = 0; y < box.height(); ++y) {
-        for (int x = 0; x < box.width(); ++x) {
-            const QRgb s = art.pixel(box.x() + x, box.y() + y);
-            const int lum = (qRed(s) * 299 + qGreen(s) * 587 + qBlue(s) * 114) / 1000;
-            const int a = std::clamp((lum - 55) * 16, 0, 255);
-            if (a == 0) continue;
-            layer.setPixelColor(x, y, QColor(255, 255, 255, a));
-        }
-    }
-    blurKeyAlpha(layer, 1);
     {
-        // SourceAtop paints the colour into the mask and keeps the mask's own
-        // shape, so the key ends exactly where the drawn key ends.
         QPainter lp(&layer);
         lp.setRenderHint(QPainter::Antialiasing, true);
-        lp.setCompositionMode(QPainter::CompositionMode_SourceAtop);
         lp.setPen(Qt::NoPen);
         lp.translate(-box.x(), -box.y());
         lp.setBrush(tone(m_keyColor, 55));
-        lp.drawPolygon(scaledAbout(body, 1.04, 1.06));
+        lp.drawPolygon(scaledAbout(body, 1.06, 1.08));
         const QRectF r = body.boundingRect();
         QLinearGradient grad(QPointF(r.left(), r.top()), QPointF(r.left(), r.bottom()));
         grad.setColorAt(0.0, tone(m_keyColor.lighter(130), 110));
@@ -545,6 +528,20 @@ void Renderer::drawWhiteKey(QPainter &p, const QPolygonF &poly) const {
         grad.setColorAt(1.0, tone(m_keyColor.darker(120), 180));
         lp.setBrush(QBrush(grad));
         lp.drawPolygon(body);
+    }
+    // A white key is one strip, and the black keys are drawn in front of it, so
+    // the black key polygons cut the lit area: the keys that are not pressed
+    // stay black, and the cut follows the drawn shapes instead of a pixel grid.
+    QPainterPath clip = pathOf(poly);
+    const double sx = width() / 1600.0, sy = height() / 900.0;
+    for (auto it = m_blackKeyPoly.constBegin(); it != m_blackKeyPoly.constEnd(); ++it)
+        clip = clip.subtracted(pathOf(scalePoly(it.value(), sx, sy)));
+    {
+        QPainter cp(&layer);
+        cp.setCompositionMode(QPainter::CompositionMode_DestinationIn);
+        cp.translate(-box.x(), -box.y());
+        cp.fillPath(clip, Qt::white);
+        cp.end();
     }
     p.save();
     p.setClipping(false);
