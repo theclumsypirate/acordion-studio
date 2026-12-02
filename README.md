@@ -1,10 +1,19 @@
-# Acordion Studio
+
+<div align="center">
+  <img src="./icon.jpg" width="150px" style="border-radius: 50%;" alt="Icon">
+  <h1 align="center">Acordion Studio</h1>
+</div>
 
 A small Qt 6 accordion studio: write the melody and the bass line of a song,
 press **Play** and watch the keys light up on the instrument. The same song can
 be exported to a video with real SoundFont audio.
 
-<img src="docs/GUI_screen.png" alt="GUI Interface Preview" width="70%">
+
+| GUI Interface |
+| :---: |
+| <img src="docs/GUI_screen.png" width="70%" style="border-radius: 8px;" alt="GUI Interface Preview"> |
+
+</div>
 
 ## Documentation
 
