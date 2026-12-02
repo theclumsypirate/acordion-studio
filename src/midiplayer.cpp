@@ -1,4 +1,5 @@
 #include "midiplayer.h"
+#include "arrange.h"
 #include "audio.h"
 #include "theory.h"
 #include <algorithm>
@@ -17,8 +18,51 @@ bool MidiPlayer::load(const QString &path, QString *error) {
     stop();
     Midi::Song song;
     if (!Midi::load(path, &song, error)) return false;
-    m_song = song;
-    m_left = Midi::leftHand(m_song);
+    m_source = song;
+    rebuild();
+    return true;
+}
+
+// Turning the option on or off has to show on the file that is already open,
+// so both hands are worked out again from the file as it was read.
+void MidiPlayer::setArrange(bool on) {
+    if (m_arrange == on) return;
+    m_arrange = on;
+    if (!m_source.valid) return;
+    const double was = position();
+    rebuild();
+    seek(std::min(was, duration()));
+}
+
+// Works out the two hands of the loaded file: exactly as written, or arranged
+// for the accordion when the player asked for that in the settings.
+void MidiPlayer::rebuild() {
+    stop();
+    m_keyName.clear();
+    m_keyGap = 0;
+    if (!m_source.valid) {
+        m_song = Midi::Song();
+        m_left.clear();
+        m_stradella.clear();
+        m_actions.clear();
+        m_cursor = 0;
+        m_base = 0.0;
+        m_duration = 0.0;
+        return;
+    }
+    if (m_arrange) {
+        const Arrange::Result arranged = Arrange::simplify(m_source);
+        m_song = arranged.song;
+        m_left = arranged.left;
+        m_keyName = arranged.key.name;
+        m_keyGap = qRound(arranged.key.gap * 100);
+    } else {
+        const Arrange::Key key = Arrange::detectKey(m_source);
+        m_song = m_source;
+        m_left = Midi::leftHand(m_song);
+        m_keyName = key.name;
+        m_keyGap = qRound(key.gap * 100);
+    }
     // The export needs the same button names the stage lights up, so the
     // mapping is worked out once here instead of being guessed again later.
     m_stradella.clear();
@@ -74,12 +118,14 @@ bool MidiPlayer::load(const QString &path, QString *error) {
     m_actions = actions;
     m_cursor = 0;
     m_base = 0.0;
-    return true;
 }
 
 void MidiPlayer::clear() {
     stop();
+    m_source = Midi::Song();
     m_song = Midi::Song();
+    m_keyName.clear();
+    m_keyGap = 0;
     m_left.clear();
     m_stradella.clear();
     m_actions.clear();

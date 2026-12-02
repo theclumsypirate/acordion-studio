@@ -23,6 +23,38 @@ file is split at middle C (MIDI 60):
 Each file plays at its own speed, note by note, so the rhythm is the one that
 was written, tempo changes and rubato included. Nothing is quantised to beats.
 
+## The optional arrangement
+
+A piano piece often asks for three hands on an accordion: the same hand holds
+a chord and carries the melody over it. **Settings > MIDI files > Arrange for
+the accordion** is off by default; with it on, a loaded file is folded into
+what one player can really do, and the header says the key the piece was found
+in.
+
+* **the key is detected first**, with the Krumhansl-Schmuckler profiles: the
+  histogram of the piece is weighted by how long each pitch class sounds, the
+  last note counts double as the finalis, and the scale that covers the most of
+  the piece wins, with the correlation deciding between neighbours. The name is
+  written in the header (`D minor`) before the first bar is heard, so a wrong
+  reading is caught early.
+* **the right hand plays one line.** Notes that start together are one gesture,
+  so the hand keeps the top note (the melody) and lets the rest go.
+* **the left hand takes over the harmony.** Every two beats of the file are read
+  as one chord, and the chord is picked from the buttons the instrument has,
+  preferring the ones that lie in the detected scale and the one whose root is
+  the lowest note sounding there.
+* **the hand does not jump.** A button that costs more travel has to sound
+  clearly better to win, so the left hand walks between neighbouring columns
+  instead of leaping across the board; on the reference files nine out of ten
+  moves stay within two columns, and a single step across a column is the usual
+  one.
+* **the left hand walks**: a chord held long enough gets the bass button on the
+  beat and the chord off it, the alternation an accordionist plays, instead of
+  one button held for the whole bar.
+
+Switching the option while a file is open rebuilds both hands at once and keeps
+the play position. With it off, the file plays exactly as written.
+
 ## Playing a part of the file
 
 A bar under the stage follows the file while it plays, with the position on the

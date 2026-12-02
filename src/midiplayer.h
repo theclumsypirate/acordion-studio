@@ -18,7 +18,16 @@ class MidiPlayer : public QObject {
 public:
     explicit MidiPlayer(AudioEngine *audio, QObject *parent = nullptr);
 
+    // arrange turns a piano file into something an accordionist could really
+    // play: the melody alone in the right hand and the harmony as bass buttons
+    // under it. Right after loading the file is kept as written, so the option
+    // can be switched on and off without opening the file again.
     bool load(const QString &path, QString *error = nullptr);
+    void setArrange(bool on);
+    bool arranged() const { return m_arrange; }
+    // The key the arranger found, so the window can say what it plays in.
+    QString keyName() const { return m_keyName; }
+    int keyGap() const { return m_keyGap; }
     void clear();
     bool hasSong() const { return !m_actions.isEmpty(); }
     const Midi::Song &song() const { return m_song; }
@@ -58,6 +67,7 @@ private:
         int velocity = 90;
         int left = -1; // index into m_left
     };
+    void rebuild();
     void tick();
     void releaseAll();
     void retrigger();
@@ -65,6 +75,10 @@ private:
 
     AudioEngine *m_audio = nullptr;
     Midi::Song m_song;
+    Midi::Song m_source; // the file exactly as written
+    bool m_arrange = false;
+    QString m_keyName;
+    int m_keyGap = 0;
     QVector<Midi::BassHit> m_left;
     QStringList m_stradella; // "kind/root" for every left-hand hit, "-" when silent
     QVector<Action> m_actions; // sorted by time

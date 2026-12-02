@@ -41,6 +41,8 @@ public:
     void chooseBackdrop();
     void editBackdrop();
     void clearBackdrop();
+    // Separated from the file dialog so the window can be driven headlessly.
+    bool loadMidiFile(const QString &path);
 
 protected:
     void keyPressEvent(QKeyEvent *e) override;
@@ -76,6 +78,10 @@ private slots:
     void setDarkTheme(bool dark);
     void pickAccent(const QColor &color);
     void pickKeyHighlight(const QColor &color);
+    // The optional arrangement for MIDI files, kept in the settings so it only
+    // applies when the player ticks it there.
+    bool arrangeMidi() const;
+    void setArrangeMidi(bool on);
     void pickBassHighlight(const QColor &color);
 
 private:
@@ -127,6 +133,7 @@ private:
     Fluent::PushButton *m_export = nullptr;
     Fluent::Badge *m_statusBadge = nullptr;
     Fluent::ToggleSwitch *m_darkSwitch = nullptr;
+    Fluent::ToggleSwitch *m_arrangeSwitch = nullptr;
     Fluent::NavButton *m_nav[3] = {nullptr, nullptr, nullptr};
     Fluent::Card *m_stage = nullptr;
     QLabel *m_backdropName = nullptr;
@@ -178,5 +185,8 @@ private:
     QTimer m_headTimer;
     bool m_seekResume = false;
     void refreshMidiUi();
-    bool loadMidiFile(const QString &path);
+    // One line for the header: what plays, how long, in which key, and what the
+    // two hands get. Used both when a file loads and when the arrangement
+    // setting changes under it.
+    QString midiInfoLine() const;
 };

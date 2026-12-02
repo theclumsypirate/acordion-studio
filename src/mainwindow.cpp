@@ -612,6 +612,42 @@ QWidget *MainWindow::buildSettingsPage() {
     v->addWidget(sound);
     updateSoundPresets();
 
+    // A piano piece is not an accordion piece: this card is the only place the
+    // arrangement is switched on, and it says plainly what it does, because a
+    // file that already suits the instrument should play exactly as written.
+    Fluent::Card *midiCard = new Fluent::Card(page);
+    QVBoxLayout *mv = new QVBoxLayout(midiCard);
+    mv->setContentsMargins(22, 20, 22, 22);
+    mv->setSpacing(6);
+    QLabel *midiTitle = new QLabel("MIDI files", midiCard);
+    midiTitle->setObjectName("h2");
+    QLabel *midiSub = new QLabel("An optional, easier arrangement for piano pieces.", midiCard);
+    midiSub->setObjectName("sub");
+    mv->addWidget(midiTitle);
+    mv->addWidget(midiSub);
+    mv->addSpacing(12);
+    QHBoxLayout *midiRow = new QHBoxLayout;
+    midiRow->setSpacing(16);
+    QVBoxLayout *midiText = new QVBoxLayout;
+    midiText->setSpacing(2);
+    QLabel *arrangeName = new QLabel("Arrange for the accordion", midiCard);
+    QLabel *arrangeHint = new QLabel("Plays the melody alone in the right hand and the chords as "
+                                     "Stradella buttons close to each other, in the key found in "
+                                     "the file. Off, the file plays exactly as written.",
+                                     midiCard);
+    arrangeHint->setObjectName("sub");
+    arrangeHint->setWordWrap(true);
+    midiText->addWidget(arrangeName);
+    midiText->addWidget(arrangeHint);
+    m_arrangeSwitch = new Fluent::ToggleSwitch(midiCard);
+    m_arrangeSwitch->setObjectName("arrangeSwitch");
+    m_arrangeSwitch->setChecked(arrangeMidi());
+    connect(m_arrangeSwitch, &QAbstractButton::toggled, this, &MainWindow::setArrangeMidi);
+    midiRow->addLayout(midiText, 1);
+    midiRow->addWidget(m_arrangeSwitch, 0, Qt::AlignTop);
+    mv->addLayout(midiRow);
+    v->addWidget(midiCard);
+
     Fluent::Card *look = new Fluent::Card(page);
     QVBoxLayout *lv = new QVBoxLayout(look);
     lv->setContentsMargins(22, 20, 22, 22);
@@ -918,6 +954,29 @@ void MainWindow::pickBassHighlight(const QColor &color) {
     QSettings("Acordion", "Studio").setValue("appearance/bassHighlight", color.name());
 }
 
+bool MainWindow::arrangeMidi() const {
+    return QSettings("Acordion", "Studio").value("midi/arrange", false).toBool();
+}
+
+// Read when a file is loaded, and applied at once when the switch moves, so a
+// file already open follows the setting instead of needing to be reopened.
+void MainWindow::setArrangeMidi(bool on) {
+    QSettings("Acordion", "Studio").setValue("midi/arrange", on);
+    if (!m_midiPlayer) return;
+    const double was = m_midiPlayer->position();
+    const bool wasPlaying = m_midiPlayer->playing();
+    m_midiPlayer->setArrange(on);
+    refreshMidiUi();
+    if (m_midiPlayer->hasSong() && was > 0.0) {
+        m_midiPlayer->seek(std::min(was, m_midiPlayer->duration()));
+        if (m_playhead) m_playhead->setPosition(m_midiPlayer->position());
+    }
+    if (wasPlaying) {
+        m_midiPlayer->play();
+        if (m_midiPlayer->playing()) m_headTimer.start();
+    }
+}
+
 void MainWindow::setStatus(const QString &text, const QColor &dot) {
     if (!m_statusBadge) return;
     m_statusBadge->setText(text);
@@ -1148,8 +1207,9 @@ bool MainWindow::loadMidiFile(const QString &path) {
         setStatus(error, QColor(0xF5A524));
         return false;
     }
+    m_midiPlayer->setArrange(arrangeMidi());
     refreshMidiUi();
-    setStatus(QString("Loaded %1 \u00b7 press Play").arg(QFileInfo(path).fileName()));
+    setStatus(midiInfoLine() + " \u00b7 press Play");
     return true;
 }
 
@@ -1181,12 +1241,23 @@ void MainWindow::refreshMidiUi() {
         m_playhead->setPosition(m_midiPlayer->position());
     }
     updateTransport();
-    const QString length = clockText(m_midiPlayer->duration());
     setWindowTitle(QString("Acordion Studio \u00b7 %1").arg(m_midiPlayer->song().name));
-    setStatus(QString("%1 \u00b7 %2 \u00b7 %3 notes \u00b7 %4 left-hand buttons")
-              .arg(m_midiPlayer->song().name, length)
-              .arg(m_midiPlayer->noteCount())
-              .arg(m_midiPlayer->leftCount()));
+    setStatus(midiInfoLine());
+}
+
+// The key is named because the arranger picks the chords from it: a wrong
+// reading shows up there before the first bar is heard.
+QString MainWindow::midiInfoLine() const {
+    if (!m_midiPlayer || !m_midiPlayer->hasSong()) return QString();
+    QString line = QString("%1 \u00b7 %2 \u00b7 %3 notes \u00b7 %4 left-hand buttons")
+                           .arg(m_midiPlayer->song().name, clockText(m_midiPlayer->duration()))
+                           .arg(m_midiPlayer->noteCount())
+                           .arg(m_midiPlayer->leftCount());
+    if (!m_midiPlayer->keyName().isEmpty())
+        line += QString(" \u00b7 %1%2").arg(m_midiPlayer->keyName(),
+                                             m_midiPlayer->arranged() ? QString(" (arranged)")
+                                                                      : QString());
+    return line;
 }
 
 void MainWindow::play() {
