@@ -109,7 +109,7 @@ inline int maxNoteBeats() { return 32; }
 // the very end of the token and is taken out here, so the rest of the parser
 // sees a plain note. Returns 0 when the token carries no length.
 inline double takeNoteBeats(QString *token) {
-    static const QRegularExpression re(QStringLiteral("\\[(\\d{1,2})\\]$"));
+    static const QRegularExpression re(QStringLiteral("(?:\\[|[*])(\\d{1,2})\\]?$"));
     const QRegularExpressionMatch m = re.match(*token);
     if (!m.hasMatch()) return 0.0;
     token->chop(m.capturedLength(0));
@@ -140,6 +140,8 @@ struct SongEvent {
     QStringList melody;
     // Beats the melody is held, from "D3[3]". A plain token is one beat.
     double length = 1.0;
+    // Easier to type than the brackets: "D3*3" holds the note for three beats.
+    bool held = false;
     QStringList bass;
     QString bassToken;   // the chord or bass note as written, e.g. "Cmaj" or "G2"
 };
@@ -390,10 +392,14 @@ inline QVector<SongEvent> parseSong(const QString &melodyLine, const QString &ba
             tok = clean(tok);
             const double marked = takeNoteBeats(&tok);
             if (marked > 0) beats = marked;
+            // "D3*3" is the star form, which reads better with a beamed note
+            // than the C array brackets do.
+            if (tok.endsWith('*')) tok.chop(1);
             int midi = isMelodyToken(tok) ? parseNoteToken(tok) : -1;
             if (midi >= 0) {
                 e.melody = {midiToNote(midi)};
                 e.length = std::clamp(beats, 1.0, (double)maxNoteBeats());
+                e.held = e.length > 1.0 || beats > 1.0;
             }
         }
         if (i < b.size()) {

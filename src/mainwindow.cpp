@@ -1039,12 +1039,24 @@ void MainWindow::tick() {
     const double beatMs = 60000.0 / songBpm();
     QSet<QString> active;
     const float melodyVel = 0.82f + ((m_step * 29 + 7) % 9 - 4) * 0.008f;
-    for (const QString &n : e.melody) { m_audio.noteOn(n, melodyVel); active.insert(n); }
+    // A key that is still down from an earlier beat keeps sounding: a note
+    // written with a length is held on, so D3[2] D3[2] is one tone of four
+    // beats, while a plain token is a fresh attack and strikes the key again.
+    for (const QString &n : e.melody) {
+        if (m_melodyHeld.contains(n)) {
+            if (e.held) continue; // held on, no second attack
+            m_audio.noteOff(n);   // a plain token is played again
+            m_melodyHeld.remove(n);
+            m_melodyHeldGen.remove(n);
+        }
+        m_audio.noteOn(n, melodyVel);
+        active.insert(n);
+    }
     // "D3[3]" is held, not stabbed: it keeps sounding over the next beats and
     // is released by its own timer, so the length typed is the length heard.
     // A plain token still ends with its beat, which keeps a fast line crisp.
     QSet<QString> holding;
-    if (e.length > 1.0) {
+    if (e.length > 1.0 || !active.isEmpty()) {
         holding = active;
         m_melodyHeld += holding;
         // The release timer belongs to this hold only. Retriggering the same

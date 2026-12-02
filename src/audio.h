@@ -90,5 +90,9 @@ private:
     ChannelPreset m_bass;
     QString m_sfName;
     QHash<QString, int> m_active;
+    // Keys whose note-on has been sent and not yet released; a key is still
+    // down between two notes of the same pitch, so pressing it again must not
+    // stop the sound.
+    QHash<QString, int> m_sounding;
     QHash<QString, int> m_bassActive;
 };

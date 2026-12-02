@@ -149,6 +149,7 @@ void AudioEngine::releaseAudio() {
     m_presets.clear();
     m_sfName.clear();
     m_active.clear();
+    m_sounding.clear();
     m_bassActive.clear();
 }
 
@@ -263,6 +264,13 @@ bool AudioEngine::init(const QString &stradellaSoundFont, const QString &msBasic
     // Defaults: treble keyboard = "Accordion Melody", left hand = "Stradella 120".
     if (!selectPreset(true, 0, 0, 1, error)) return false;
     if (!selectPreset(false, 0, 0, 0, error)) return false;
+    // The recorded notes are one-shots: the sample has a loop, but the preset
+    // does not ask for it, so a key held for two beats went silent after half a
+    // second. Looping the melody channel keeps the tone alive for as long as
+    // the note is written, which is what a held accordion key does.
+    if (m_api->set_gen) {
+        m_api->set_gen(m_synth, 0, 54 /* GEN_SAMPLEMODE */, 3.0f);
+    }
     return true;
 }
 
@@ -365,6 +373,7 @@ void AudioEngine::noteOn(const QString &note, float velocity) {
     if (melodyUsesStradellaTuning()) midi = melodyKeyFor(midi);
     int vel = (int)std::clamp(velocity * 127.f, 1.f, 127.f);
     m_api->noteon(m_synth, 0, midi, vel);
+    m_sounding.insert(note, midi);
     m_active.insert(note, midi);
 }
 
@@ -372,7 +381,13 @@ void AudioEngine::noteOff(const QString &note) {
     if (m_initializing || !m_synth || !m_api) return;
     auto it = m_active.find(note);
     if (it == m_active.end()) return;
-    m_api->noteoff(m_synth, 0, it.value());
+    // FluidSynth ignores a second note-on for a key that is already down, so the
+    // release only gets sent once the note is really over: pressing the same
+    // key again before that keeps the note sounding instead of dying early.
+    if (it.value() == m_sounding.value(note, -1)) {
+        m_api->noteoff(m_synth, 0, it.value());
+        m_sounding.remove(note);
+    }
     m_active.erase(it);
 }
 

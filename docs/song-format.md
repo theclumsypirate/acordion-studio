@@ -45,7 +45,15 @@ Melody: D3[2] E3[2] F3 G3[4]
 `D3[2]` sounds D3 for two beats, `G3[4]` for four. Any length from 1 to 32
 beats is accepted (32 is the longest note value written in music, the
 maxima, an octuple whole note); a larger number is capped there and `[0]`
-counts as 1. A token without brackets keeps the old one-beat length.
+counts as 1. A token without a length keeps the old one-beat length.
+
+A star does the same and is easier to type: `D3*2`, `G3*4`. Both forms
+cannot be mixed in one token.
+
+Two tokens of the same pitch where the second carries a length are one
+note held on: `D3 D3*2` is D3 for three beats, not a second attack. Two
+plain tokens are still two separate notes, so a repeated line keeps its
+pulse.
 
 ## Bass line
 
