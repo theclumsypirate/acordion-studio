@@ -64,7 +64,7 @@ The GPLv3 applies only to the application code and documentation. Bundled assets
 
 * **3D Model & UI Art** (`assets/acordion-closed.glb`, `assets/accordion_front.png`): Derived from ["Accordion"](https://blendswap.com/blend/17099) by glukoz ([CC BY 3.0](third_party/accordion-model/LICENSE.md)).
 * **SoundFonts** (`assets/stradella_extended.sf2`, `assets/Accordion_Samples.sf2`): Licensed for non-commercial use only under [CC BY-NC 4.0](assets/LICENSE.sf2). Builds bundling these files cannot be sold.
-* **Runtime Dependencies** *(not bundled)*: Qt 6 (LGPLv3/GPLv3), PortAudio (MIT), FluidSynth (LGPL-2.1), and FFmpeg (LGPL/GPL).
+* **Runtime Dependencies** Qt 6 (LGPLv3/GPLv3), PortAudio (MIT), FluidSynth (LGPL-2.1), and FFmpeg (LGPL/GPL).
 * **MS Basic.sf3**  — Created by the MuseScore community and distributed under the **MIT License**. 
   * **Source:** [MuseScore SoundFonts](https://musescore.org)
 
