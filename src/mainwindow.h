@@ -11,6 +11,7 @@
 #include "renderer.h"
 #include "audio.h"
 #include "theory.h"
+#include "midiplayer.h"
 #include "fluent/fluent.h"
 
 class QStackedWidget;
@@ -52,6 +53,10 @@ private slots:
     void play();
     void stop();
     void exportVideo();
+    // Opens a MIDI file and plays its own rhythm on the instrument; the typed
+    // song keeps working once the file is unloaded again.
+    void importMidi();
+    void clearMidi();
     void tick();
     void bassClicked(int id);
     void showPage(int index);
@@ -153,4 +158,10 @@ private:
     QStringList m_bassKinds;     // Stradella row per id: dim/7/min/maj/bass/cb
     QStringList m_bassRoots;     // column root per id: C, G, D ...
     bool m_exporting = false;
+    MidiPlayer *m_midiPlayer = nullptr;
+    QLabel *m_midiLabel = nullptr;
+    Fluent::PushButton *m_midiButton = nullptr;
+    Fluent::PushButton *m_midiClear = nullptr;
+    void refreshMidiUi();
+    bool loadMidiFile(const QString &path);
 };

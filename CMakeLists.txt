@@ -30,6 +30,7 @@ add_executable(acordion-qt
   src/mainwindow.cpp
   src/backgroundeditor.cpp
   src/renderer.cpp
+  src/midiplayer.cpp
   src/fluent/fluent.cpp
 )
 target_include_directories(acordion-qt PRIVATE src ${PORTAUDIO_INCLUDE_DIR})

@@ -152,6 +152,18 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
 
     connect(&m_timer, &QTimer::timeout, this, &MainWindow::tick);
 
+    m_midiPlayer = new MidiPlayer(&m_audio, this);
+    connect(m_midiPlayer, &MidiPlayer::soundingChanged, this,
+            [this](const QSet<QString> &notes, const QSet<int> &bass) {
+                m_renderer->setActiveNotes(notes);
+                setActiveBassIds(bass);
+            });
+    connect(m_midiPlayer, &MidiPlayer::finished, this, [this]() {
+        m_renderer->setActiveNotes({});
+        setActiveBassIds({});
+        setStatus("MIDI file finished");
+    });
+
     QShortcut *exportSc = new QShortcut(QKeySequence("Ctrl+E"), this);
     connect(exportSc, &QShortcut::activated, this, &MainWindow::exportVideo);
     // Ctrl+B opens or closes the navigation rail from anywhere.
@@ -311,6 +323,18 @@ QWidget *MainWindow::buildHeader() {
     m_export->setToolTip("Render the song to a WebM video (Ctrl+E)");
     connect(m_export, &QAbstractButton::clicked, this, &MainWindow::exportVideo);
     h->addWidget(m_export, 0, Qt::AlignVCenter);
+
+    m_midiButton = new Fluent::PushButton("Open MIDI", Fluent::PushButton::Subtle, head);
+    m_midiButton->setToolTip(
+            "Play a MIDI file on the accordion \u00b7 the file keeps its own rhythm");
+    connect(m_midiButton, &QAbstractButton::clicked, this, &MainWindow::importMidi);
+    h->addWidget(m_midiButton, 0, Qt::AlignVCenter);
+
+    m_midiClear = new Fluent::PushButton("Close", Fluent::PushButton::Subtle, head);
+    m_midiClear->setToolTip("Unload the MIDI file and go back to the typed song");
+    connect(m_midiClear, &QAbstractButton::clicked, this, &MainWindow::clearMidi);
+    m_midiClear->hide();
+    h->addWidget(m_midiClear, 0, Qt::AlignVCenter);
     return head;
 }
 
@@ -1001,6 +1025,7 @@ void MainWindow::keyReleaseEvent(QKeyEvent *e) {
 
 void MainWindow::stop() {
     m_timer.stop();
+    if (m_midiPlayer) m_midiPlayer->stop();
     ++m_gate; // pending release callbacks belong to the old run
     m_melodyHeld.clear();
     m_melodyHeldGen.clear();
@@ -1031,9 +1056,67 @@ void MainWindow::bassClicked(int id) {
     });
 }
 
+
+void MainWindow::importMidi() {
+    const QString path = QFileDialog::getOpenFileName(
+            this, "Open a MIDI file", QStandardPaths::writableLocation(QStandardPaths::MusicLocation),
+            "MIDI files (*.mid *.midi);;All files (*)");
+    if (path.isEmpty()) return;
+    loadMidiFile(path);
+}
+
+// Separated from the file dialog so the window can be driven headlessly.
+bool MainWindow::loadMidiFile(const QString &path) {
+    stop();
+    QString error;
+    if (!m_midiPlayer->load(path, &error)) {
+        setStatus(error, QColor(0xF5A524));
+        return false;
+    }
+    refreshMidiUi();
+    setStatus(QString("Loaded %1 \u00b7 press Play").arg(QFileInfo(path).fileName()));
+    return true;
+}
+
+void MainWindow::clearMidi() {
+    if (!m_midiPlayer || !m_midiPlayer->hasSong()) return;
+    stop();
+    m_midiPlayer->clear();
+    m_renderer->setActiveNotes({});
+    setActiveBassIds({});
+    refreshMidiUi();
+    setStatus("MIDI file unloaded");
+}
+
+// The header tells which file plays instead of the typed song, and how long
+// it lasts, so an import that went to the wrong file is obvious right away.
+void MainWindow::refreshMidiUi() {
+    if (!m_midiPlayer || !m_midiButton) return;
+    const bool loaded = m_midiPlayer->hasSong();
+    m_midiButton->setText(loaded ? "Change MIDI" : "Open MIDI");
+    if (m_midiClear) m_midiClear->setVisible(loaded);
+    if (!loaded) {
+        setWindowTitle("Acordion Studio");
+        return;
+    }
+    const int total = qRound(m_midiPlayer->duration());
+    const QString length = QString("%1:%2").arg(total / 60).arg(total % 60, 2, 10, QChar('0'));
+    setWindowTitle(QString("Acordion Studio \u00b7 %1").arg(m_midiPlayer->song().name));
+    setStatus(QString("%1 \u00b7 %2 \u00b7 %3 notes \u00b7 %4 left-hand buttons")
+              .arg(m_midiPlayer->song().name, length)
+              .arg(m_midiPlayer->noteCount())
+              .arg(m_midiPlayer->leftCount()));
+}
+
 void MainWindow::play() {
     if (m_audioLoading) {
         setStatus("Loading sounds\u2026");
+        return;
+    }
+    if (m_midiPlayer && m_midiPlayer->hasSong()) {
+        stop();
+        m_midiPlayer->play();
+        if (m_midiPlayer->playing()) setStatus("Playing the MIDI file\u2026");
         return;
     }
     stop();
@@ -1433,6 +1516,12 @@ bool MainWindow::setSound(const QString &key) {
 
 bool MainWindow::exportToFile(const QString &out) {
     if (m_exporting || out.isEmpty()) return false;
+    // The video renderer walks the typed song beat by beat; a MIDI file has its
+    // own timeline and cannot be drawn from that grid yet.
+    if (m_midiPlayer && m_midiPlayer->hasSong()) {
+        setStatus("Unload the MIDI file to export the typed song", QColor(0xF5A524));
+        return false;
+    }
     const bool webm = out.endsWith(".webm", Qt::CaseInsensitive);
     // Only one export may run at a time, even when several windows are open:
     // two encoders double the CPU load and write into the same output file.

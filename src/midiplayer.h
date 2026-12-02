@@ -1,0 +1,64 @@
+#pragma once
+#include "midi.h"
+#include <QElapsedTimer>
+#include <QObject>
+#include <QSet>
+#include <QTimer>
+#include <QVector>
+
+class AudioEngine;
+
+// Plays a MIDI file on the accordion: everything above the split point goes to
+// the treble keyboard at the pitch that was written, everything below it is
+// turned into Stradella buttons the way a left hand would press them. Times
+// come from the file itself, so the rhythm is the composed one and not a beat
+// grid, and the keys on stage light exactly while they sound.
+class MidiPlayer : public QObject {
+    Q_OBJECT
+public:
+    explicit MidiPlayer(AudioEngine *audio, QObject *parent = nullptr);
+
+    bool load(const QString &path, QString *error = nullptr);
+    void clear();
+    bool hasSong() const { return !m_actions.isEmpty(); }
+    const Midi::Song &song() const { return m_song; }
+    double duration() const { return m_duration > 0.0 ? m_duration : m_song.duration; }
+    int noteCount() const { return m_song.notes.size(); }
+    int leftCount() const { return m_left.size(); }
+    bool playing() const { return m_timer.isActive(); }
+    double position() const; // seconds since the start of the file
+    // Playback speed, applied while the file is loaded: 1.0 follows the tempo
+    // map exactly, and a larger number squeezes every gap and note by the same
+    // factor so a rehearsal run keeps the rhythm it would have on stage.
+    double speed = 1.0;
+
+public slots:
+    void play();
+    void stop();
+
+signals:
+    void soundingChanged(const QSet<QString> &notes, const QSet<int> &bassIds);
+    void finished();
+
+private:
+    struct Action {
+        double time = 0.0;
+        int type = 0; // 0 melody on, 1 melody off, 2 left hand on, 3 left hand off
+        int pitch = 60;
+        int velocity = 90;
+        int left = -1; // index into m_left
+    };
+    void tick();
+    void releaseAll();
+
+    AudioEngine *m_audio = nullptr;
+    Midi::Song m_song;
+    QVector<Midi::BassHit> m_left;
+    QVector<Action> m_actions; // sorted by time
+    int m_cursor = 0;
+    QElapsedTimer m_clock;
+    QTimer m_timer;
+    QSet<QString> m_sounding;
+    QSet<int> m_bassIds;
+    double m_duration = 0.0;
+};

@@ -6,7 +6,9 @@
 
 In Accordion Studio: write the melody and the bass line of a song,
 press **Play** and watch the keys light up on the instrument. The same song can
-be exported to a video with real SoundFont audio.
+be exported to a video with real SoundFont audio. A piano piece saved as a
+`.mid` file plays too: **Open MIDI** splits it into the treble keys and the
+Stradella buttons and keeps its own rhythm.
 
 
 | GUI Interface |
@@ -17,7 +19,8 @@ be exported to a video with real SoundFont audio.
 
 ## Documentation
 
-* [Song format](docs/song-format.md) 
+* [Song format](docs/song-format.md)
+* [MIDI files](docs/midi.md) 
 * [Sounds](docs/sounds.md)
 * [Video export](docs/export.md) 
 
