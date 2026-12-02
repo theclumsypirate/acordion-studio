@@ -30,10 +30,14 @@ About "Accordion", from the same page:
 
 ## How this repository uses it
 
-* `assets/acordion-closed.glb` - the closed accordion, unmodified copy.
+Original 3D model by: glukoz
+Modifications: Hid the straps - edited by theclumsypirate
+
+
+* `assets/acordion-closed.glb` - the closed accordion, I hid the straps
 * `assets/accordion_front.png` - a still picture rendered from that model; it
   is what the application draws the keys on, so it carries the same credit.
-* The original blend author is credited in `README.md` and `LICENSE` with the
+* The original blend author glukoz is credited in `README.md` and `LICENSE` with the
   Blend Swap link above.
 
 The CC BY 3.0 license text is available at
