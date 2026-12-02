@@ -83,6 +83,9 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
 
     Fluent::install(qApp, dark);
     Fluent::setAccent(QColor(accentHex));
+    // Watch the application itself, so losing the focus while a key is down
+    // still lets that key go (see eventFilter).
+    qApp->installEventFilter(this);
 
     QString modelError;
     m_renderer = new Renderer(this);
@@ -907,48 +910,92 @@ MainWindow::~MainWindow() {
     m_audio.stopLive();
 }
 
+// The laptop keyboard is laid out like a piano: the bottom letter row is the
+// lower octave and the number row the octave above. The table is keyed by Qt
+// key code, never by the character the key produces, so a layout or a
+// shortcut that turns a key into some other character cannot play a note.
+static const QHash<int, int> &laptopKeys() {
+    static const QHash<int, int> map = [] {
+        const int lower[12] = {Qt::Key_Z, Qt::Key_S, Qt::Key_X, Qt::Key_D, Qt::Key_C,
+                               Qt::Key_V, Qt::Key_G, Qt::Key_B, Qt::Key_H, Qt::Key_N,
+                               Qt::Key_J, Qt::Key_M};
+        const int upper[12] = {Qt::Key_Q, Qt::Key_2, Qt::Key_W, Qt::Key_3, Qt::Key_E,
+                               Qt::Key_R, Qt::Key_5, Qt::Key_T, Qt::Key_6, Qt::Key_Y,
+                               Qt::Key_7, Qt::Key_U};
+        QHash<int, int> m;
+        for (int i = 0; i < 12; ++i) m.insert(lower[i], 53 + i);
+        for (int i = 0; i < 12; ++i) m.insert(upper[i], 65 + i);
+        return m;
+    }();
+    return map;
+}
+
+QString MainWindow::noteForKey(const QKeyEvent *e) const {
+    const auto it = laptopKeys().constFind(e->key());
+    if (it == laptopKeys().constEnd()) return QString();
+    return Theory::midiToNote(it.value());
+}
+
+void MainWindow::releaseHeldKeys() {
+    if (m_held.isEmpty()) return;
+    const QSet<QString> held = m_held;
+    m_held.clear();
+    for (const QString &n : held) m_audio.noteOff(n);
+    m_renderer->setActiveNotes(m_melodyHeld);
+}
+
+void MainWindow::changeEvent(QEvent *e) {
+    QMainWindow::changeEvent(e);
+    // Switching to another program while a key is down means the release
+    // never arrives, so the note would sound forever: let every key go.
+    const bool leaving = e->type() == QEvent::WindowDeactivate
+            || (e->type() == QEvent::ActivationChange && !isActiveWindow());
+    if (leaving) releaseHeldKeys();
+}
+
+bool MainWindow::eventFilter(QObject *o, QEvent *e) {
+    // A window manager reports the switch to another program in more than one
+    // way, so both the application and this window are watched. Either one
+    // means the same thing: no key can still be down.
+    if (e->type() == QEvent::ApplicationDeactivate
+        || e->type() == QEvent::WindowDeactivate
+        || (e->type() == QEvent::FocusOut && o == this))
+        releaseHeldKeys();
+    return QMainWindow::eventFilter(o, e);
+}
+
 void MainWindow::keyPressEvent(QKeyEvent *e) {
-    static const QString lower = "zsxdcvgbhnjm";
-    static const QString upper = "q2w3er5t6y7u";
-    QString k = e->text().toLower();
-    int idx = lower.indexOf(k);
-    if (idx >= 0) {
-        QString note = Theory::midiToNote(53 + idx);
-        if (!m_held.contains(note)) {
-            m_held.insert(note);
-            m_audio.noteOn(note);
-            m_renderer->setActiveNotes(m_held);
-        }
-        return;
-    }
-    idx = upper.indexOf(k);
-    if (idx >= 0) {
-        QString note = Theory::midiToNote(65 + idx);
-        if (!m_held.contains(note)) {
-            m_held.insert(note);
-            m_audio.noteOn(note);
-            m_renderer->setActiveNotes(m_held);
-        }
-        return;
-    }
+    // Keys play only while this window is the one in use, and a modifier is
+    // never a note: the Windows key on this laptop used to strike F3 from
+    // another program because its character ended up in the piano rows.
     if (e->key() == Qt::Key_Escape) {
         if (m_navOpen) setNavOpen(false);
+        return;
+    }
+    if (QApplication::activeWindow() && QApplication::activeWindow() != this) return;
+    if (e->modifiers() & (Qt::ControlModifier | Qt::AltModifier | Qt::MetaModifier))
+        return; // a shortcut or the Windows key is never a note
+    if (e->isAutoRepeat()) return; // a held key is one note, not a drum roll
+    const QString note = noteForKey(e);
+    if (!note.isEmpty()) {
+        if (!m_held.contains(note)) {
+            m_held.insert(note);
+            m_audio.noteOn(note);
+            m_renderer->setActiveNotes(m_held);
+        }
         return;
     }
     if (e->key() == Qt::Key_Space) stop();
 }
 
 void MainWindow::keyReleaseEvent(QKeyEvent *e) {
-    QString k = e->text().toLower();
-    QString note;
-    int idx = QString("zsxdcvgbhnjm").indexOf(k);
-    if (idx >= 0) note = Theory::midiToNote(53 + idx);
-    idx = QString("q2w3er5t6y7u").indexOf(k);
-    if (idx >= 0) note = Theory::midiToNote(65 + idx);
-    if (!note.isEmpty()) {
-        m_held.remove(note);
+    if (e->isAutoRepeat()) return;
+    // The release is read without the modifier test, so a note that was
+    // struck before Shift or Alt went down still stops when the key is let go.
+    const QString note = noteForKey(e);
+    if (!note.isEmpty() && m_held.remove(note)) {
         m_audio.noteOff(note);
-        m_renderer->setActiveNotes(m_held);
+        m_renderer->setActiveNotes(m_melodyHeld);
     }
 }
 

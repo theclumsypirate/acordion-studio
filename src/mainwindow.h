@@ -45,6 +45,8 @@ protected:
     void keyPressEvent(QKeyEvent *e) override;
     void resizeEvent(QResizeEvent *e) override;
     void keyReleaseEvent(QKeyEvent *e) override;
+    void changeEvent(QEvent *e) override;
+    bool eventFilter(QObject *o, QEvent *e) override;
 
 private slots:
     void play();
@@ -143,6 +145,10 @@ private:
     int m_step = 0;
     int m_gate = 0;              // invalidates the note-release callbacks of an old run
     QSet<QString> m_held;
+    // Note the laptop keyboard plays for a key event, empty when the key is
+    // not one of the piano keys.
+    QString noteForKey(const QKeyEvent *e) const;
+    void releaseHeldKeys();
     QStringList m_bassLabels;    // display label per bass button id (120)
     QStringList m_bassKinds;     // Stradella row per id: dim/7/min/maj/bass/cb
     QStringList m_bassRoots;     // column root per id: C, G, D ...
