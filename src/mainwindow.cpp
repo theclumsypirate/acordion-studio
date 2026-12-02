@@ -26,6 +26,10 @@
 #include <QLockFile>
 #include <QStandardPaths>
 #include <QThread>
+#include <QPropertyAnimation>
+#include <QMouseEvent>
+#include <QResizeEvent>
+#include <functional>
 #include <QPixmap>
 #include <QPainter>
 #include <QPainterPath>
@@ -43,6 +47,23 @@
 #include "renderer.h"
 #include "audio.h"
 #include "theory.h"
+
+// Dims the workspace behind the navigation rail. A click anywhere on it closes
+// the rail, the way tapping outside a drawer does.
+class Scrim : public QWidget {
+public:
+    explicit Scrim(QWidget *parent) : QWidget(parent) { setCursor(Qt::PointingHandCursor); }
+    std::function<void()> onClose;
+
+protected:
+    void paintEvent(QPaintEvent *) override {
+        QPainter p(this);
+        p.fillRect(rect(), QColor(0, 0, 0, Fluent::isDark() ? 110 : 60));
+    }
+    void mousePressEvent(QMouseEvent *) override {
+        if (onClose) onClose();
+    }
+};
 
 MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
     setWindowTitle("Acordion Studio");
@@ -79,16 +100,12 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
     QHBoxLayout *row = new QHBoxLayout(root);
     row->setContentsMargins(0, 0, 0, 0);
     row->setSpacing(0);
-    row->addWidget(buildSidebar());
-
-    QFrame *divider = new QFrame(root);
-    divider->setObjectName("divider");
-    divider->setFixedWidth(1);
-    row->addWidget(divider);
+    // The workspace owns the whole window: navigation lives in a panel that
+    // only slides in when it is asked for.
 
     QWidget *content = new QWidget(root);
     QVBoxLayout *cv = new QVBoxLayout(content);
-    cv->setContentsMargins(30, 24, 30, 24);
+    cv->setContentsMargins(22, 16, 22, 16);
     cv->setSpacing(18);
     cv->addWidget(buildHeader());
 
@@ -99,10 +116,30 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
     cv->addWidget(m_pages, 1);
     row->addWidget(content, 1);
 
+    // The rail is a child of the window, not of the row: it slides over the
+    // workspace instead of squeezing it, and it starts hidden so the stage owns
+    // the full width. The scrim under it closes it on an outside click.
+    Scrim *scrim = new Scrim(root);
+    scrim->hide();
+    scrim->onClose = [this]() { setNavOpen(false); };
+    m_scrim = scrim;
+    m_sidebar = buildSidebar();
+    m_sidebar->setParent(root);
+    m_sidebar->hide();
+    m_navSlide = new QPropertyAnimation(m_sidebar, "pos", this);
+    m_navSlide->setDuration(170);
+    m_navSlide->setEasingCurve(QEasingCurve::OutCubic);
+    connect(m_navSlide, &QPropertyAnimation::finished, this, [this]() {
+        if (!m_navOpen && m_sidebar) m_sidebar->hide();
+    });
+
     connect(&m_timer, &QTimer::timeout, this, &MainWindow::tick);
 
     QShortcut *exportSc = new QShortcut(QKeySequence("Ctrl+E"), this);
     connect(exportSc, &QShortcut::activated, this, &MainWindow::exportVideo);
+    // Ctrl+B opens or closes the navigation rail from anywhere.
+    QShortcut *navSc = new QShortcut(QKeySequence("Ctrl+B"), this);
+    connect(navSc, &QShortcut::activated, this, &MainWindow::toggleNav);
     QShortcut *quitSc = new QShortcut(QKeySequence("Ctrl+Q"), this);
     connect(quitSc, &QShortcut::activated, qApp, &QApplication::quit);
 
@@ -116,8 +153,16 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
 }
 
 QWidget *MainWindow::buildSidebar() {
-    QWidget *side = new QWidget(this);
-    side->setFixedWidth(250);
+    // The rail floats over the workspace, so it paints its own card background
+    // instead of sitting on the window gradient.
+    Fluent::Card *panel = new Fluent::Card(this);
+    panel->setObjectName("sidePanel");
+    panel->setRadius(15);
+    panel->setFixedWidth(252);
+    QWidget *side = new QWidget(panel);
+    QVBoxLayout *outer = new QVBoxLayout(panel);
+    outer->setContentsMargins(0, 0, 0, 0);
+    outer->addWidget(side);
     QVBoxLayout *v = new QVBoxLayout(side);
     v->setContentsMargins(18, 24, 18, 20);
     v->setSpacing(8);
@@ -128,31 +173,31 @@ QWidget *MainWindow::buildSidebar() {
     logo->setObjectName("logo");
     logo->setAlignment(Qt::AlignCenter);
     logo->setFixedSize(38, 38);
- // The mark is the application icon itself: scaled into the slot, rounded to
- // the same 11 px the letter badge used and drawn at the screen's pixel ratio
- // so it stays sharp on a high density display.
- const int box = 38;
- const qreal ratio = logo->devicePixelRatioF();
- const QPixmap mark(QString::fromUtf8(APP_ICON));
- if (mark.isNull()) {
- logo->setObjectName("logoLetter");
- logo->setText("A");
- } else {
- QPixmap rounded(QSize(box, box) * ratio);
- rounded.setDevicePixelRatio(ratio);
- rounded.fill(Qt::transparent);
- QPainter painter(&rounded);
- painter.setRenderHint(QPainter::Antialiasing, true);
- QPainterPath clip;
- clip.addRoundedRect(QRectF(0, 0, box, box), 11, 11);
- painter.setClipPath(clip);
- QPixmap scaled = mark.scaled(QSize(box, box) * ratio,
- Qt::KeepAspectRatioByExpanding, Qt::SmoothTransformation);
- scaled.setDevicePixelRatio(ratio);
- painter.drawPixmap(0, 0, scaled);
- painter.end();
- logo->setPixmap(rounded);
- }
+    // The mark is the application icon itself: scaled into the slot, rounded to
+    // the same 11 px the letter badge used and drawn at the screen's pixel ratio
+    // so it stays sharp on a high density display.
+    const int box = 38;
+    const qreal ratio = logo->devicePixelRatioF();
+    const QPixmap mark(QString::fromUtf8(APP_ICON));
+    if (mark.isNull()) {
+        logo->setObjectName("logoLetter");
+        logo->setText("A");
+    } else {
+        QPixmap rounded(QSize(box, box) * ratio);
+        rounded.setDevicePixelRatio(ratio);
+        rounded.fill(Qt::transparent);
+        QPainter painter(&rounded);
+        painter.setRenderHint(QPainter::Antialiasing, true);
+        QPainterPath clip;
+        clip.addRoundedRect(QRectF(0, 0, box, box), 11, 11);
+        painter.setClipPath(clip);
+        QPixmap scaled = mark.scaled(QSize(box, box) * ratio,
+                                     Qt::KeepAspectRatioByExpanding, Qt::SmoothTransformation);
+        scaled.setDevicePixelRatio(ratio);
+        painter.drawPixmap(0, 0, scaled);
+        painter.end();
+        logo->setPixmap(rounded);
+    }
     brand->addWidget(logo);
 
     QVBoxLayout *names = new QVBoxLayout;
@@ -200,7 +245,7 @@ QWidget *MainWindow::buildSidebar() {
     QLabel *version = new QLabel("Stradella 120 \u00b7 v1.0", side);
     version->setObjectName("field");
     v->addWidget(version);
-    return side;
+    return panel;
 }
 
 QWidget *MainWindow::buildHeader() {
@@ -208,6 +253,16 @@ QWidget *MainWindow::buildHeader() {
     QHBoxLayout *h = new QHBoxLayout(head);
     h->setContentsMargins(0, 0, 0, 0);
     h->setSpacing(16);
+
+    // The navigation rail is hidden by default, so the header carries the only
+    // way to bring it back.
+    m_menuButton = new Fluent::PushButton(QString(), Fluent::PushButton::Ghost, head);
+    m_menuButton->setGlyph(Fluent::Glyph::Menu);
+    m_menuButton->setCompact(true);
+    m_menuButton->setFixedSize(40, 40);
+    m_menuButton->setToolTip("Navigation \u00b7 Ctrl+B");
+    connect(m_menuButton, &QAbstractButton::clicked, this, &MainWindow::toggleNav);
+    h->addWidget(m_menuButton, 0, Qt::AlignVCenter);
 
     QVBoxLayout *titles = new QVBoxLayout;
     titles->setSpacing(2);
@@ -251,7 +306,7 @@ QWidget *MainWindow::buildPerformPage() {
     m_stage = new Fluent::Card(page);
     m_stage->setStrongShadow(true);
     QVBoxLayout *sv = new QVBoxLayout(m_stage);
-    sv->setContentsMargins(14, 14, 14, 14);
+    sv->setContentsMargins(12, 12, 12, 12);
     sv->setSpacing(0);
     Fluent::AspectBox *stageBox = new Fluent::AspectBox(m_stage);
     m_renderer->setParent(stageBox);
@@ -262,7 +317,7 @@ QWidget *MainWindow::buildPerformPage() {
     h->addWidget(m_stage, 1);
 
     QWidget *rail = new QWidget(page);
-    rail->setFixedWidth(396);
+    rail->setFixedWidth(372);
     QVBoxLayout *rv = new QVBoxLayout(rail);
     rv->setContentsMargins(0, 0, 0, 0);
     rv->setSpacing(18);
@@ -598,6 +653,47 @@ void MainWindow::showPage(int index) {
         "Theme, accent colour, highlight colours and session details"};
     if (m_pageTitle) m_pageTitle->setText(titles[index]);
     if (m_pageSub) m_pageSub->setText(subs[index]);
+    // Picking a page is the whole point of the rail, so it steps out of the way
+    // again and leaves the workspace alone.
+    setNavOpen(false);
+}
+
+void MainWindow::toggleNav() { setNavOpen(!m_navOpen); }
+
+bool MainWindow::navOpen() const { return m_navOpen; }
+
+void MainWindow::setNavOpen(bool open) {
+    if (!m_sidebar || !m_scrim || !m_navSlide) return;
+    if (m_navOpen == open) return;
+    m_navOpen = open;
+    QWidget *host = m_sidebar->parentWidget();
+    if (!host) return;
+    m_scrim->setGeometry(host->rect());
+    m_sidebar->resize(m_sidebar->width(), host->height());
+    m_navSlide->stop();
+    if (open) {
+        m_sidebar->move(-m_sidebar->width(), 0);
+        m_scrim->show();
+        m_scrim->raise();
+        m_sidebar->show();
+        m_sidebar->raise();
+        m_navSlide->setStartValue(QPoint(-m_sidebar->width(), 0));
+    } else {
+        m_scrim->hide();
+        m_navSlide->setStartValue(m_sidebar->pos());
+    }
+    m_navSlide->setEndValue(QPoint(open ? 0 : -m_sidebar->width(), 0));
+    m_navSlide->start();
+}
+
+void MainWindow::resizeEvent(QResizeEvent *event) {
+    QMainWindow::resizeEvent(event);
+    if (!m_sidebar || !m_scrim) return;
+    QWidget *host = m_sidebar->parentWidget();
+    if (!host) return;
+    m_scrim->setGeometry(host->rect());
+    m_sidebar->resize(m_sidebar->width(), host->height());
+    m_sidebar->move(m_navOpen ? 0 : -m_sidebar->width(), 0);
 }
 
 void MainWindow::setDarkTheme(bool dark) {
@@ -703,6 +799,10 @@ void MainWindow::keyPressEvent(QKeyEvent *e) {
             m_audio.noteOn(note);
             m_renderer->setActiveNotes(m_held);
         }
+        return;
+    }
+    if (e->key() == Qt::Key_Escape) {
+        if (m_navOpen) setNavOpen(false);
         return;
     }
     if (e->key() == Qt::Key_Space) stop();

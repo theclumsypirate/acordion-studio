@@ -222,7 +222,9 @@ int main(int argc, char *argv[]) {
         app.processEvents();
     }
     MainWindow w;
-    w.show();
+    // The stage is the point of the window, so it opens as large as the
+    // screen allows instead of at a fixed size that may not even fit.
+    w.showMaximized();
     if (hasSplash) splash.finish(&w);
     return app.exec();
 }

@@ -136,6 +136,16 @@ void drawGlyph(QPainter &p, Glyph glyph, const QRectF &r, const QColor &color) {
         p.drawPath(path);
         break;
     }
+    case Glyph::Menu: {
+        // Three soft bars, the usual "open the navigation" mark.
+        const qreal barH = h * 0.13;
+        const qreal barW = w * 0.56;
+        for (int i = 0; i < 3; ++i)
+            p.drawRoundedRect(QRectF(r.center().x() - barW / 2,
+                                     r.top() + h * 0.24 + i * h * 0.21,
+                                     barW, barH), barH / 2, barH / 2);
+        break;
+    }
     case Glyph::Note: {
         p.drawEllipse(QPointF(r.left() + w * 0.34, r.bottom() - h * 0.22), w * 0.16, h * 0.13);
         p.drawRoundedRect(QRectF(r.left() + w * 0.46, r.top() + h * 0.14, w * 0.10, h * 0.62), 1.5, 1.5);
@@ -268,7 +278,7 @@ QString styleSheet() {
         "QSlider::handle:horizontal:hover { background: @accentHover; }\n"
         "QScrollArea { background: transparent; border: none; }\n"
         "QScrollArea > QWidget, QScrollArea > QWidget > QWidget { background: transparent; }\n"
-        "QFrame#divider { background: @strokeSoft; }\n"
+       
         "QPushButton#bassButton { background: @cardSoft; border: 1px solid @strokeSoft; border-radius: 7px; color: @text; font-size: 12px; font-weight: 600; padding: 0px; }\n"
         "QPushButton#bassButton:hover { background: @hover; border-color: @stroke; }\n"
         "QPushButton#bassButton[kind=\"bass\"] { background: @accentSoft; border-color: @accent; }\n"

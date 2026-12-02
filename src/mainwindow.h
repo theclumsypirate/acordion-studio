@@ -15,6 +15,7 @@
 
 class QStackedWidget;
 class QComboBox;
+class QPropertyAnimation;
 
 class MainWindow : public QMainWindow {
     Q_OBJECT
@@ -37,6 +38,7 @@ public:
 
 protected:
     void keyPressEvent(QKeyEvent *e) override;
+    void resizeEvent(QResizeEvent *e) override;
     void keyReleaseEvent(QKeyEvent *e) override;
 
 private slots:
@@ -46,6 +48,10 @@ private slots:
     void tick();
     void bassClicked(int id);
     void showPage(int index);
+    // Slides the navigation rail in over the workspace, then out again.
+    void toggleNav();
+    void setNavOpen(bool open);
+    bool navOpen() const;
     void setDarkTheme(bool dark);
     void pickAccent(const QColor &color);
     void pickKeyHighlight(const QColor &color);
@@ -88,6 +94,11 @@ private:
     Fluent::ToggleSwitch *m_darkSwitch = nullptr;
     Fluent::NavButton *m_nav[3] = {nullptr, nullptr, nullptr};
     Fluent::Card *m_stage = nullptr;
+    QWidget *m_sidebar = nullptr;
+    Fluent::PushButton *m_menuButton = nullptr;
+    QWidget *m_scrim = nullptr;
+    QPropertyAnimation *m_navSlide = nullptr;
+    bool m_navOpen = false;
     QStackedWidget *m_pages = nullptr;
     QLabel *m_pageTitle = nullptr;
     QLabel *m_pageSub = nullptr;

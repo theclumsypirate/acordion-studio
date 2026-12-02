@@ -47,7 +47,7 @@ void refresh();
 QString styleSheet();
 QFont font(int pixels, int weight = QFont::Normal);
 
-enum class Glyph { None, Play, Stop, Grid, Gear, Download, Note };
+enum class Glyph { None, Play, Stop, Grid, Gear, Download, Note, Menu };
 
 // Soft rounded panel with a 1px fluent stroke and a hand painted drop shadow.
 class Card : public QFrame {
