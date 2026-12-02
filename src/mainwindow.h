@@ -58,6 +58,11 @@ private slots:
     void importMidi();
     void clearMidi();
     void tick();
+    // Moves the playhead while a MIDI file plays, and seeks when it is dragged.
+    void updateTransport();
+    void resetTransport();
+    void onMidiSeeking(double seconds);
+    void onMidiSeeked(double seconds);
     void bassClicked(int id);
     void showPage(int index);
     // Slides the navigation rail in over the workspace, then out again.
@@ -162,6 +167,12 @@ private:
     QLabel *m_midiLabel = nullptr;
     Fluent::PushButton *m_midiButton = nullptr;
     Fluent::PushButton *m_midiClear = nullptr;
+    // Transport under the stage: only shown while a MIDI file is loaded.
+    QWidget *m_transport = nullptr;
+    Fluent::Playhead *m_playhead = nullptr;
+    QLabel *m_timeLabel = nullptr;
+    QTimer m_headTimer;
+    bool m_seekResume = false;
     void refreshMidiUi();
     bool loadMidiFile(const QString &path);
 };

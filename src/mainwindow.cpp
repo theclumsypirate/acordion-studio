@@ -152,6 +152,11 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
 
     connect(&m_timer, &QTimer::timeout, this, &MainWindow::tick);
 
+    // The stage playhead only needs to follow coarse enough for the eye, and a
+    // slow timer keeps it off the audio thread's back.
+    m_headTimer.setInterval(40);
+    connect(&m_headTimer, &QTimer::timeout, this, &MainWindow::updateTransport);
+
     m_midiPlayer = new MidiPlayer(&m_audio, this);
     connect(m_midiPlayer, &MidiPlayer::soundingChanged, this,
             [this](const QSet<QString> &notes, const QSet<int> &bass) {
@@ -355,6 +360,22 @@ QWidget *MainWindow::buildPerformPage() {
     stageBox->setRadius(10);
     stageBox->setContent(m_renderer);
     sv->addWidget(stageBox, 1);
+
+    // Transport for a loaded MIDI file: drag anywhere on the bar to jump, so a
+    // rehearsal can start in the middle without playing up to that point.
+    m_transport = new QWidget(m_stage);
+    QHBoxLayout *tv = new QHBoxLayout(m_transport);
+    tv->setContentsMargins(4, 10, 4, 2);
+    tv->setSpacing(12);
+    m_playhead = new Fluent::Playhead(m_transport);
+    connect(m_playhead, &Fluent::Playhead::seeking, this, &MainWindow::onMidiSeeking);
+    connect(m_playhead, &Fluent::Playhead::seekReleased, this, &MainWindow::onMidiSeeked);
+    m_timeLabel = new QLabel("0:00 / 0:00", m_transport);
+    m_timeLabel->setObjectName("sub");
+    tv->addWidget(m_playhead, 1);
+    tv->addWidget(m_timeLabel, 0, Qt::AlignVCenter);
+    m_transport->hide();
+    sv->addWidget(m_transport, 0);
     h->addWidget(m_stage, 1);
 
     QWidget *rail = new QWidget(page);
@@ -1023,6 +1044,58 @@ void MainWindow::keyReleaseEvent(QKeyEvent *e) {
     }
 }
 
+// Puts the transport back to the start without playing anything. Stop uses
+// it, so the playhead and the file agree on what "from the beginning" means.
+void MainWindow::resetTransport() {
+    if (m_midiPlayer) m_midiPlayer->stop();
+    m_headTimer.stop();
+    if (m_playhead) {
+        m_playhead->setDuration(m_midiPlayer ? m_midiPlayer->duration() : 0.0);
+        m_playhead->setPosition(0.0);
+    }
+    updateTransport();
+}
+
+void MainWindow::updateTransport() {
+    if (!m_midiPlayer || !m_playhead) return;
+    const bool loaded = m_midiPlayer->hasSong();
+    const double total = loaded ? m_midiPlayer->duration() : 0.0;
+    const double now = loaded ? m_midiPlayer->position() : 0.0;
+    m_playhead->setDuration(total);
+    m_playhead->setPosition(now);
+    if (m_timeLabel) {
+        auto format = [](double seconds) {
+            const int whole = qMax(0, int(seconds + 0.5));
+            return QString("%1:%2").arg(whole / 60).arg(whole % 60, 2, 10, QChar('0'));
+        };
+        m_timeLabel->setText(QString("%1 / %2").arg(format(now), format(total)));
+    }
+    if (!m_midiPlayer->playing() && m_headTimer.isActive()) m_headTimer.stop();
+}
+
+// Dragging the playhead pauses the file first, so the hands on stage move with
+// the slider instead of fighting the score that is still running.
+void MainWindow::onMidiSeeking(double seconds) {
+    if (!m_midiPlayer || !m_midiPlayer->hasSong()) return;
+    if (m_midiPlayer->playing()) {
+        m_seekResume = true;
+        m_midiPlayer->pause();
+    }
+    m_midiPlayer->seek(seconds);
+    updateTransport();
+}
+
+void MainWindow::onMidiSeeked(double seconds) {
+    if (!m_midiPlayer || !m_midiPlayer->hasSong()) return;
+    m_midiPlayer->seek(seconds);
+    if (m_seekResume) {
+        m_seekResume = false;
+        m_midiPlayer->play();
+        if (m_midiPlayer->playing()) m_headTimer.start();
+    }
+    updateTransport();
+}
+
 void MainWindow::stop() {
     m_timer.stop();
     if (m_midiPlayer) m_midiPlayer->stop();
@@ -1033,6 +1106,7 @@ void MainWindow::stop() {
     m_audio.allOff();
     m_renderer->setActiveNotes({});
     setActiveBassIds({});
+    resetTransport();
     setStatus("Stopped");
 }
 
@@ -1095,10 +1169,17 @@ void MainWindow::refreshMidiUi() {
     const bool loaded = m_midiPlayer->hasSong();
     m_midiButton->setText(loaded ? "Change MIDI" : "Open MIDI");
     if (m_midiClear) m_midiClear->setVisible(loaded);
+    if (m_transport) m_transport->setVisible(loaded);
     if (!loaded) {
+        if (m_headTimer.isActive()) m_headTimer.stop();
         setWindowTitle("Acordion Studio");
         return;
     }
+    if (m_playhead) {
+        m_playhead->setDuration(m_midiPlayer->duration());
+        m_playhead->setPosition(m_midiPlayer->position());
+    }
+    updateTransport();
     const int total = qRound(m_midiPlayer->duration());
     const QString length = QString("%1:%2").arg(total / 60).arg(total % 60, 2, 10, QChar('0'));
     setWindowTitle(QString("Acordion Studio \u00b7 %1").arg(m_midiPlayer->song().name));
@@ -1114,9 +1195,14 @@ void MainWindow::play() {
         return;
     }
     if (m_midiPlayer && m_midiPlayer->hasSong()) {
-        stop();
+        if (m_midiPlayer->playing()) return;
+        // Starting from the playhead: a file that was scrubbed to 1:20 runs
+        // from 1:20, the way a transport is expected to behave.
         m_midiPlayer->play();
-        if (m_midiPlayer->playing()) setStatus("Playing the MIDI file\u2026");
+        if (m_midiPlayer->playing()) {
+            m_headTimer.start();
+            setStatus("Playing the MIDI file\u2026");
+        }
         return;
     }
     stop();

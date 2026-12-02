@@ -65,6 +65,7 @@ bool MidiPlayer::load(const QString &path, QString *error) {
     m_duration = m_song.duration / factor;
     m_actions = actions;
     m_cursor = 0;
+    m_base = 0.0;
     return true;
 }
 
@@ -74,26 +75,92 @@ void MidiPlayer::clear() {
     m_left.clear();
     m_actions.clear();
     m_cursor = 0;
+    m_base = 0.0;
 }
 
 double MidiPlayer::position() const {
-    if (!m_timer.isActive()) return m_cursor >= m_actions.size() ? duration() : 0.0;
-    return m_clock.nsecsElapsed() / 1e9;
+    if (!m_timer.isActive()) return m_base;
+    return std::min(duration(), m_base + m_clock.nsecsElapsed() / 1e9);
 }
 
 void MidiPlayer::play() {
     if (m_actions.isEmpty() || !m_audio || !m_audio->ready()) return;
-    stop();
-    m_cursor = 0;
+    if (m_timer.isActive()) return;
+    // Playing from the end starts the file again, the way a transport does.
+    if (m_base >= duration() - 1e-3) m_base = 0.0;
     m_clock.start();
     m_timer.start();
+    retrigger();
+}
+
+// Keeps the position, so a scrub in the middle of a run continues from the
+// second the user left the playhead at.
+void MidiPlayer::pause() {
+    if (!m_timer.isActive()) return;
+    const double now = std::min(duration(), m_base + m_clock.nsecsElapsed() / 1e9);
+    m_timer.stop();
+    releaseAll();
+    seek(now);
 }
 
 void MidiPlayer::stop() {
     const bool wasPlaying = m_timer.isActive();
     m_timer.stop();
-    if (!wasPlaying) return;
-    releaseAll();
+    if (wasPlaying) releaseAll();
+    m_base = 0.0;
+    m_cursor = 0;
+    const bool hadSounds = !m_sounding.isEmpty() || !m_bassIds.isEmpty();
+    m_sounding.clear();
+    m_bassIds.clear();
+    if (hadSounds) emit soundingChanged(m_sounding, m_bassIds);
+}
+
+// Sounds everything the score holds at the stored position. Used when playback
+// starts somewhere other than the first bar.
+void MidiPlayer::retrigger() {
+    if (!m_audio || !m_audio->ready()) return;
+    for (const QString &note : m_sounding) m_audio->noteOn(note, 0.75f);
+    for (int i = 0; i < m_left.size(); ++i) {
+        const Midi::BassHit &hit = m_left[i];
+        if (Theory::stradellaId(hit.kind, hit.root) < 0) continue;
+        if (hit.start > m_base || hit.end <= m_base) continue;
+        m_audio->bassNoteOn(hit.kind, hit.root, std::clamp(hit.velocity, 1, 127) / 127.0f);
+    }
+}
+
+void MidiPlayer::seek(double seconds) {
+    if (m_actions.isEmpty()) return;
+    const bool wasPlaying = m_timer.isActive();
+    if (wasPlaying) {
+        m_timer.stop();
+        releaseAll();
+    }
+    m_base = std::clamp(seconds, 0.0, duration());
+    // Walk the schedule up to the new position and keep every note that is
+    // still down, so a chord shows all of its keys and not only the last one.
+    m_sounding.clear();
+    m_bassIds.clear();
+    int i = 0;
+    for (; i < m_actions.size() && m_actions[i].time <= m_base; ++i) {
+        const Action &a = m_actions[i];
+        if (a.type == 0 || a.type == 1) {
+            const QString note = Theory::midiToNote(a.pitch);
+            if (a.type == 0) m_sounding.insert(note);
+            else m_sounding.remove(note);
+        } else {
+            const int id = Theory::stradellaId(m_left[a.left].kind, m_left[a.left].root);
+            if (id < 0) continue;
+            if (a.type == 2) m_bassIds.insert(id);
+            else m_bassIds.remove(id);
+        }
+    }
+    m_cursor = i;
+    emit soundingChanged(m_sounding, m_bassIds);
+    if (wasPlaying) {
+        m_clock.start();
+        m_timer.start();
+        retrigger();
+    }
 }
 
 void MidiPlayer::releaseAll() {
@@ -110,7 +177,7 @@ void MidiPlayer::releaseAll() {
 
 void MidiPlayer::tick() {
     if (!m_audio || !m_audio->ready()) return;
-    const double now = m_clock.nsecsElapsed() / 1e9;
+    const double now = m_base + m_clock.nsecsElapsed() / 1e9;
     bool changed = false;
     while (m_cursor < m_actions.size() && m_actions[m_cursor].time <= now) {
         const Action &a = m_actions[m_cursor];
@@ -154,6 +221,7 @@ void MidiPlayer::tick() {
     if (m_cursor >= m_actions.size()) {
         m_timer.stop();
         releaseAll();
+        m_base = duration();
         emit finished();
     }
 }

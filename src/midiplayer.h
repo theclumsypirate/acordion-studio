@@ -34,7 +34,12 @@ public:
 
 public slots:
     void play();
+    void pause();
     void stop();
+    // Moves the play position without playing the notes in between: the hands
+    // are set to what the score looks like at that second, so the stage shows
+    // the whole chord instead of a half triggered one.
+    void seek(double seconds);
 
 signals:
     void soundingChanged(const QSet<QString> &notes, const QSet<int> &bassIds);
@@ -50,12 +55,14 @@ private:
     };
     void tick();
     void releaseAll();
+    void retrigger();
 
     AudioEngine *m_audio = nullptr;
     Midi::Song m_song;
     QVector<Midi::BassHit> m_left;
     QVector<Action> m_actions; // sorted by time
     int m_cursor = 0;
+    double m_base = 0.0; // seconds already behind the cursor when the clock started
     QElapsedTimer m_clock;
     QTimer m_timer;
     QSet<QString> m_sounding;
