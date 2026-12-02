@@ -19,6 +19,14 @@ bool MidiPlayer::load(const QString &path, QString *error) {
     if (!Midi::load(path, &song, error)) return false;
     m_song = song;
     m_left = Midi::leftHand(m_song);
+    // The export needs the same button names the stage lights up, so the
+    // mapping is worked out once here instead of being guessed again later.
+    m_stradella.clear();
+    m_stradella.reserve(m_left.size());
+    for (const Midi::BassHit &hit : m_left) {
+        const int id = Theory::stradellaId(hit.kind, hit.root);
+        m_stradella.append(id < 0 || hit.kind.isEmpty() ? QString("-") : hit.kind + "/" + hit.root);
+    }
 
     QVector<Action> actions;
     actions.reserve(m_song.notes.size() * 2 + m_left.size() * 2);
@@ -73,10 +81,12 @@ void MidiPlayer::clear() {
     stop();
     m_song = Midi::Song();
     m_left.clear();
+    m_stradella.clear();
     m_actions.clear();
     m_cursor = 0;
     m_base = 0.0;
 }
+
 
 double MidiPlayer::position() const {
     if (!m_timer.isActive()) return m_base;
@@ -128,6 +138,27 @@ void MidiPlayer::retrigger() {
     }
 }
 
+// Walks the schedule up to a second and keeps every note that is still down,
+// so a chord shows all of its keys and not only the last one triggered.
+void MidiPlayer::handsAt(double seconds, QSet<QString> *notes, QSet<int> *bass) const {
+    if (notes) notes->clear();
+    if (bass) bass->clear();
+    for (const Action &a : m_actions) {
+        if (a.time > seconds) break;
+        if (a.type == 0 || a.type == 1) {
+            if (!notes) continue;
+            const QString note = Theory::midiToNote(a.pitch);
+            if (a.type == 0) notes->insert(note);
+            else notes->remove(note);
+        } else {
+            const int id = Theory::stradellaId(m_left[a.left].kind, m_left[a.left].root);
+            if (id < 0 || !bass) continue;
+            if (a.type == 2) bass->insert(id);
+            else bass->remove(id);
+        }
+    }
+}
+
 void MidiPlayer::seek(double seconds) {
     if (m_actions.isEmpty()) return;
     const bool wasPlaying = m_timer.isActive();
@@ -136,25 +167,10 @@ void MidiPlayer::seek(double seconds) {
         releaseAll();
     }
     m_base = std::clamp(seconds, 0.0, duration());
-    // Walk the schedule up to the new position and keep every note that is
-    // still down, so a chord shows all of its keys and not only the last one.
-    m_sounding.clear();
-    m_bassIds.clear();
-    int i = 0;
-    for (; i < m_actions.size() && m_actions[i].time <= m_base; ++i) {
-        const Action &a = m_actions[i];
-        if (a.type == 0 || a.type == 1) {
-            const QString note = Theory::midiToNote(a.pitch);
-            if (a.type == 0) m_sounding.insert(note);
-            else m_sounding.remove(note);
-        } else {
-            const int id = Theory::stradellaId(m_left[a.left].kind, m_left[a.left].root);
-            if (id < 0) continue;
-            if (a.type == 2) m_bassIds.insert(id);
-            else m_bassIds.remove(id);
-        }
-    }
-    m_cursor = i;
+    handsAt(m_base, &m_sounding, &m_bassIds);
+    // The cursor is where the walk stopped: the next tick continues from here.
+    m_cursor = 0;
+    while (m_cursor < m_actions.size() && m_actions[m_cursor].time <= m_base) ++m_cursor;
     emit soundingChanged(m_sounding, m_bassIds);
     if (wasPlaying) {
         m_clock.start();

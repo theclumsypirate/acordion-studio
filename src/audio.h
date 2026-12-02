@@ -6,8 +6,13 @@
 #include <QSet>
 #include <atomic>
 #include "theory.h"
+#include "midi.h"
 
 struct FluidApi;
+
+// Cuts a WAV written by the offline renderers down to one window, so exporting
+// a part of a song ships only the sound of that part.
+bool trimWavFile(const QString &path, double startSeconds, double seconds);
 
 // One preset the engine can play: a program from one of the loaded SoundFonts.
 // Font 0 is the dedicated Stradella SoundFont (its bass rows are the Stradella
@@ -70,6 +75,13 @@ public:
                     const QString &wavPath, double tailSeconds = 2.0,
                     Theory::BassStyle style = Theory::BassStyle::Stradella,
                     std::atomic<bool> *cancel = nullptr);
+    // Same pairing the stage uses for a MIDI file: everything right of the
+    // split point keeps its written pitch, every left-hand hit becomes the
+    // Stradella button the chart shows. "buttons" holds a "kind/root" name per
+    // hit, "-" for a hit that has no button.
+    bool renderMidiSong(const Midi::Song &song, const QVector<Midi::BassHit> &left,
+                        const QStringList &buttons, const QString &wavPath,
+                        std::atomic<bool> *cancel = nullptr);
 
 private:
     void releaseAudio();

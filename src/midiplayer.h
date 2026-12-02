@@ -27,6 +27,11 @@ public:
     int leftCount() const { return m_left.size(); }
     bool playing() const { return m_timer.isActive(); }
     double position() const; // seconds since the start of the file
+    // Index into m_left -> "kind/root", or "-" when the hit maps to no button.
+    QStringList leftButtons() const { return m_stradella; }
+    const QVector<Midi::BassHit> &leftHand() const { return m_left; }
+    // What the hands hold at that second, for the export and the transport.
+    void handsAt(double seconds, QSet<QString> *notes, QSet<int> *bass) const;
     // Playback speed, applied while the file is loaded: 1.0 follows the tempo
     // map exactly, and a larger number squeezes every gap and note by the same
     // factor so a rehearsal run keeps the rhythm it would have on stage.
@@ -57,9 +62,11 @@ private:
     void releaseAll();
     void retrigger();
 
+
     AudioEngine *m_audio = nullptr;
     Midi::Song m_song;
     QVector<Midi::BassHit> m_left;
+    QStringList m_stradella; // "kind/root" for every left-hand hit, "-" when silent
     QVector<Action> m_actions; // sorted by time
     int m_cursor = 0;
     double m_base = 0.0; // seconds already behind the cursor when the clock started

@@ -132,6 +132,67 @@ static QString classifyBassNotes(const QStringList &notes) {
 
 struct SchedEvent { long long frame; int chan; int key; int vel; bool on; };
 
+bool trimWavFile(const QString &path, double startSeconds, double seconds) {
+    QFile f(path);
+    if (!f.open(QIODevice::ReadOnly)) return false;
+    const QByteArray all = f.readAll();
+    f.close();
+    if (all.size() < 44 || all.left(4) != "RIFF" || all.mid(8, 4) != "WAVE") return false;
+    int channels = 2;
+    int rate = 44100;
+    int bits = 16;
+    qint64 dataOffset = -1;
+    qint64 dataBytes = 0;
+    for (int pos = 12; pos + 8 <= all.size();) {
+        const QByteArray id = all.mid(pos, 4);
+        QDataStream sizeStream(all.mid(pos + 4, 4));
+        sizeStream.setByteOrder(QDataStream::LittleEndian);
+        quint32 size = 0;
+        sizeStream >> size;
+        const int body = pos + 8;
+        if (id == "fmt " && body + 16 <= all.size()) {
+            QDataStream fmt(all.mid(body, 16));
+            fmt.setByteOrder(QDataStream::LittleEndian);
+            quint16 format = 0, block = 0, sampleBits = 0;
+            quint32 sampleRate = 0, byteRate = 0;
+            quint16 channelCount = 0;
+            fmt >> format >> channelCount >> sampleRate >> byteRate >> block >> sampleBits;
+            channels = channelCount;
+            rate = int(sampleRate);
+            bits = sampleBits;
+        } else if (id == "data") {
+            dataOffset = body;
+            dataBytes = qMin<qint64>(size, all.size() - body);
+            break;
+        }
+        pos = body + int(size) + (int(size) & 1);
+    }
+    if (dataOffset < 0 || channels <= 0 || bits <= 0) return false;
+    const int frameBytes = channels * bits / 8;
+    if (frameBytes <= 0) return false;
+    const qint64 totalFrames = dataBytes / frameBytes;
+    const qint64 first = qBound<qint64>(0, (qint64)(qMax(0.0, startSeconds) * rate), totalFrames);
+    qint64 frames = seconds <= 0.0 ? totalFrames - first : (qint64)(seconds * rate);
+    frames = qBound<qint64>(1, frames, totalFrames - first);
+    if (frames <= 0) return false;
+    const quint32 newBytes = quint32(frames * frameBytes);
+    QByteArray out;
+    QDataStream os(&out, QIODevice::WriteOnly);
+    os.setByteOrder(QDataStream::LittleEndian);
+    os.writeRawData("RIFF", 4);
+    os << quint32(36 + newBytes);
+    os.writeRawData("WAVE", 4);
+    os.writeRawData("fmt ", 4);
+    os << quint32(16) << quint16(1) << quint16(channels) << quint32(rate)
+       << quint32(rate * frameBytes) << quint16(frameBytes) << quint16(bits);
+    os.writeRawData("data", 4);
+    os << newBytes;
+    out.append(all.mid(dataOffset + first * frameBytes, int(newBytes)));
+    QFile w(path);
+    if (!w.open(QIODevice::WriteOnly | QIODevice::Truncate)) return false;
+    return w.write(out) == out.size();
+}
+
 AudioEngine::AudioEngine() = default;
 
 AudioEngine::~AudioEngine() { shutdown(); }
@@ -471,6 +532,123 @@ void AudioEngine::allOff() {
     }
     m_active.clear();
     m_bassActive.clear();
+}
+
+
+// The imported file has its own timeline, so its notes go straight into the
+// schedule instead of being quantized to a beat grid.
+bool AudioEngine::renderMidiSong(const Midi::Song &song, const QVector<Midi::BassHit> &left,
+                                 const QStringList &buttons, const QString &wavPath,
+                                 std::atomic<bool> *cancel) {
+    if (m_initializing || !m_synth || !m_api) return false;
+    const bool wasLive = m_stream != nullptr;
+    if (wasLive) stopLive();
+    struct LiveRestart {
+        AudioEngine *self;
+        bool live;
+        ~LiveRestart() { if (live) self->startLive(); }
+    } restart{this, wasLive};
+    allOff();
+    const int rate = 44100;
+    const double tailSeconds = 2.0;
+    QVector<SchedEvent> events;
+    events.reserve(song.notes.size() * 2 + left.size() * 2);
+    auto frame = [rate](double seconds) { return (long long)(std::max(0.0, seconds) * rate); };
+    for (const Midi::Note &n : song.notes) {
+        if (n.pitch < song.splitPoint) continue;
+        int key = n.pitch;
+        if (melodyUsesStradellaTuning()) key = melodyKeyFor(key);
+        if (key < 0 || key > 127) continue;
+        const int vel = std::clamp(n.velocity, 1, 127);
+        events.append({frame(n.start), 0, key, vel, true});
+        // A note shorter than a frame still needs a release after its attack,
+        // otherwise it would ring until the file ends.
+        const long long on = frame(n.start);
+        const long long off = std::max(on + 1, frame(n.end));
+        events.append({off, 0, key, 0, false});
+    }
+    for (int i = 0; i < left.size(); ++i) {
+        const Midi::BassHit &hit = left[i];
+        if (i >= buttons.size() || buttons[i] == "-") continue;
+        const QStringList parts = buttons[i].split('/');
+        if (parts.size() != 2) continue;
+        const int vel = std::clamp(hit.velocity, 1, 127);
+        const long long on = frame(hit.start);
+        const long long off = std::max(on + 1, frame(hit.end));
+        if (!bassUsesRows()) {
+            // A general MIDI preset has no Stradella rows: sound the notes.
+            QVector<int> notes;
+            const QString &kind = parts[0];
+            const QString &root = parts[1];
+            const int pc = Theory::noteToMidi(root);
+            if (pc < 0) continue;
+            if (kind == "bass") notes = {pc - 24};
+            else if (kind == "cb") notes = {pc + 4 - 24};
+            else for (const QString &n : Theory::chordNotes(root, kind))
+                notes.append(Theory::noteToMidi(n) - 12);
+            for (int midi : notes) {
+                midi = std::clamp(midi, 36, 60);
+                events.append({on, 1, midi, vel, true});
+                events.append({off, 1, midi, 0, false});
+            }
+            continue;
+        }
+        const int key = bassKeyFor(parts[0], parts[1]);
+        if (key < 0) continue;
+        events.append({on, 1, key, vel, true});
+        events.append({off, 1, key, 0, false});
+    }
+    std::sort(events.begin(), events.end(), [](const SchedEvent &a, const SchedEvent &b) {
+        if (a.frame != b.frame) return a.frame < b.frame;
+        return int(a.on) < int(b.on);
+    });
+    long long total = (events.isEmpty() ? 0 : events.last().frame) + (long long)(tailSeconds * rate);
+    if (total <= 0) total = rate;
+    QFile f(wavPath);
+    if (!f.open(QIODevice::WriteOnly)) return false;
+    QByteArray header;
+    QDataStream ds(&header, QIODevice::WriteOnly);
+    ds.setByteOrder(QDataStream::LittleEndian);
+    quint32 dataBytes = (quint32)(total * 4);
+    ds.writeRawData("RIFF", 4);
+    ds << (quint32)(36 + dataBytes);
+    ds.writeRawData("WAVE", 4);
+    ds.writeRawData("fmt ", 4);
+    ds << (quint32)16 << (quint16)1 << (quint16)2 << (quint32)rate
+       << (quint32)(rate * 4) << (quint16)4 << (quint16)16;
+    ds.writeRawData("data", 4);
+    ds << dataBytes;
+    f.write(header);
+    const int block = 1024;
+    QVector<float> buf(block * 2);
+    QByteArray pcm;
+    int next = 0;
+    for (long long done = 0; done < total; done += block) {
+        if (cancel && cancel->load()) {
+            f.close();
+            f.remove();
+            return false;
+        }
+        int n = (int)std::min<long long>(block, total - done);
+        while (next < events.size() && events[next].frame <= done) {
+            const SchedEvent &ev = events[next++];
+            if (ev.on) m_api->noteon(m_synth, ev.chan, ev.key, ev.vel);
+            else m_api->noteoff(m_synth, ev.chan, ev.key);
+        }
+        m_api->write_float(m_synth, n, buf.data(), 0, 2, buf.data(), 1, 2);
+        pcm.resize(n * 4);
+        char *out = pcm.data();
+        for (int i = 0; i < n * 2; ++i) {
+            float v = std::clamp(buf[i], -1.f, 1.f);
+            qint16 s = (qint16)(v * 32767);
+            out[i * 2] = char(s & 0xff);
+            out[i * 2 + 1] = char((s >> 8) & 0xff);
+        }
+        f.write(pcm);
+    }
+    f.close();
+    allOff();
+    return true;
 }
 
 void AudioEngine::process(float *out, int frames, int sampleRate) {
