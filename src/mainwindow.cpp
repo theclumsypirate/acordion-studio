@@ -49,6 +49,12 @@
 #include "audio.h"
 #include "theory.h"
 
+// Minutes and seconds, the way every player shows a length.
+static QString clockText(double seconds) {
+    const int whole = qMax(0, int(seconds + 0.5));
+    return QString("%1:%2").arg(whole / 60).arg(whole % 60, 2, 10, QChar('0'));
+}
+
 // Dims the workspace behind the navigation rail. A click anywhere on it closes
 // the rail, the way tapping outside a drawer does.
 class Scrim : public QWidget {
@@ -1063,13 +1069,8 @@ void MainWindow::updateTransport() {
     const double now = loaded ? m_midiPlayer->position() : 0.0;
     m_playhead->setDuration(total);
     m_playhead->setPosition(now);
-    if (m_timeLabel) {
-        auto format = [](double seconds) {
-            const int whole = qMax(0, int(seconds + 0.5));
-            return QString("%1:%2").arg(whole / 60).arg(whole % 60, 2, 10, QChar('0'));
-        };
-        m_timeLabel->setText(QString("%1 / %2").arg(format(now), format(total)));
-    }
+    if (m_timeLabel)
+        m_timeLabel->setText(QString("%1 / %2").arg(clockText(now), clockText(total)));
     if (!m_midiPlayer->playing() && m_headTimer.isActive()) m_headTimer.stop();
 }
 
@@ -1180,8 +1181,7 @@ void MainWindow::refreshMidiUi() {
         m_playhead->setPosition(m_midiPlayer->position());
     }
     updateTransport();
-    const int total = qRound(m_midiPlayer->duration());
-    const QString length = QString("%1:%2").arg(total / 60).arg(total % 60, 2, 10, QChar('0'));
+    const QString length = clockText(m_midiPlayer->duration());
     setWindowTitle(QString("Acordion Studio \u00b7 %1").arg(m_midiPlayer->song().name));
     setStatus(QString("%1 \u00b7 %2 \u00b7 %3 notes \u00b7 %4 left-hand buttons")
               .arg(m_midiPlayer->song().name, length)
@@ -1325,6 +1325,97 @@ void MainWindow::tick() {
     ++m_step;
 }
 
+// What the export sheet shows before anything is rendered: the length of the
+// file, the part that will be cut out of it, and the file it goes to.
+double MainWindow::exportLength() const {
+    if (m_midiPlayer && m_midiPlayer->hasSong()) return m_midiPlayer->duration();
+    const int bpm = songBpm();
+    const double beatSec = 60.0 / bpm;
+    if (m_song.isEmpty()) return 8.0;
+    return m_song.size() * beatSec;
+}
+
+bool MainWindow::askExportRange(double *start, double *end) {
+    const double total = exportLength();
+    const bool midi = m_midiPlayer && m_midiPlayer->hasSong();
+    QDialog dlg(this);
+    dlg.setWindowTitle("Export video");
+    dlg.setWindowFlags(Qt::Dialog | Qt::FramelessWindowHint);
+    dlg.setAttribute(Qt::WA_TranslucentBackground);
+    dlg.setModal(true);
+    auto *sheet = new QVBoxLayout(&dlg);
+    sheet->setContentsMargins(0, 0, 0, 0);
+    Fluent::Card *card = new Fluent::Card(&dlg);
+    card->setRadius(18);
+    card->setStrongShadow(true);
+    card->setFixedWidth(460);
+    sheet->addWidget(card);
+    auto *cv = new QVBoxLayout(card);
+    cv->setContentsMargins(26, 22, 26, 20);
+    cv->setSpacing(13);
+
+    auto *title = new QLabel("Export video", card);
+    title->setObjectName("h2");
+    auto *detail = new QLabel(card);
+    detail->setObjectName("sub");
+    detail->setWordWrap(true);
+    detail->setText(midi ? QString("MIDI file \u00b7 %1").arg(m_midiPlayer->song().name)
+                          : QString("Typed song \u00b7 %1").arg(clockText(total)));
+
+    auto *rangeTitle = new QLabel("Time range", card);
+    rangeTitle->setObjectName("field");
+    auto *range = new Fluent::RangeSlider(card);
+    range->setMinimumSpan(0.5);
+    range->setMaximum(total);
+    range->setTicks(qMax(2, qMin(48, int(total / 4.0) + 1)));
+    range->setValues(0.0, total);
+    auto *span = new QLabel(card);
+    span->setObjectName("sub");
+    auto updateSpan = [range, span, total]() {
+        span->setText(QString("From %1 to %2 \u00b7 %3 of %4")
+                              .arg(clockText(range->start()), clockText(range->end()))
+                              .arg(clockText(range->end() - range->start()), clockText(total)));
+    };
+    updateSpan();
+    QObject::connect(range, &Fluent::RangeSlider::valuesChanged, range, updateSpan);
+
+    auto *foot = new QHBoxLayout;
+    foot->setSpacing(10);
+    auto *reset = new Fluent::PushButton("Whole file", Fluent::PushButton::Ghost, card);
+    reset->setCompact(true);
+    auto *cancel = new Fluent::PushButton("Cancel", Fluent::PushButton::Subtle, card);
+    cancel->setCompact(true);
+    auto *go = new Fluent::PushButton("Export", Fluent::PushButton::Primary, card);
+    go->setCompact(true);
+    go->setGlyph(Fluent::Glyph::Download);
+    QObject::connect(reset, &QAbstractButton::clicked, range, [range, total]() {
+        range->setValues(0.0, total);
+    });
+    QObject::connect(cancel, &QAbstractButton::clicked, &dlg, &QDialog::reject);
+    QObject::connect(go, &QAbstractButton::clicked, &dlg, &QDialog::accept);
+    foot->addWidget(reset, 0, Qt::AlignVCenter);
+    foot->addStretch(1);
+    foot->addWidget(cancel, 0, Qt::AlignVCenter);
+    foot->addWidget(go, 0, Qt::AlignVCenter);
+
+    cv->addWidget(title);
+    cv->addWidget(detail);
+    cv->addSpacing(2);
+    cv->addWidget(rangeTitle);
+    cv->addWidget(range);
+    cv->addWidget(span);
+    cv->addSpacing(4);
+    cv->addLayout(foot);
+    dlg.show();
+    dlg.move(frameGeometry().center() - QPoint(dlg.width() / 2, dlg.height() / 2));
+    dlg.raise();
+    dlg.activateWindow();
+    if (dlg.exec() != QDialog::Accepted) return false;
+    *start = range->start();
+    *end = range->end();
+    return true;
+}
+
 void MainWindow::exportVideo() {
     if (m_exporting) return;
     if (m_audioLoading) {
@@ -1335,7 +1426,9 @@ void MainWindow::exportVideo() {
                                                "MP4 video (*.mp4);;WebM video (*.webm)");
     if (out.isEmpty()) return;
     if (!QFileInfo(out).suffix().size()) out += ".mp4";
-    exportToFile(out);
+    double start = 0.0, end = -1.0;
+    if (!askExportRange(&start, &end)) return;
+    exportToFile(out, start, end);
 }
 
 void MainWindow::setSong(const QString &melody, const QString &bass, int bpm) {
@@ -1600,14 +1693,11 @@ bool MainWindow::setSound(const QString &key) {
     return true;
 }
 
-bool MainWindow::exportToFile(const QString &out) {
+bool MainWindow::exportToFile(const QString &out, double start, double end) {
     if (m_exporting || out.isEmpty()) return false;
-    // The video renderer walks the typed song beat by beat; a MIDI file has its
-    // own timeline and cannot be drawn from that grid yet.
-    if (m_midiPlayer && m_midiPlayer->hasSong()) {
-        setStatus("Unload the MIDI file to export the typed song", QColor(0xF5A524));
-        return false;
-    }
+    // A loaded MIDI file has its own timeline, so it is drawn from its events
+    // instead of the beat grid the typed song is laid out on.
+    const bool midi = m_midiPlayer && m_midiPlayer->hasSong();
     const bool webm = out.endsWith(".webm", Qt::CaseInsensitive);
     // Only one export may run at a time, even when several windows are open:
     // two encoders double the CPU load and write into the same output file.
@@ -1628,9 +1718,15 @@ bool MainWindow::exportToFile(const QString &out) {
     if (!tmp.isValid()) return false;
     const int bpm = songBpm();
     const double beatSec = 60.0 / bpm;
-    if (m_song.isEmpty())
+    if (!midi && m_song.isEmpty())
         m_song = Theory::parseSong(m_melody->toPlainText(), m_bassLine->toPlainText(), bpm);
-    const double duration = m_song.isEmpty() ? 8.0 : m_song.size() * beatSec;
+    // -1 asks for the whole file; anything else is the range picked in the
+    // sheet, kept inside the file and at least a tenth of a second long so the
+    // encoder always gets a frame.
+    const double fileLength = exportLength();
+    const double from = std::clamp(start, 0.0, fileLength);
+    const double to = end < 0.0 ? fileLength : std::clamp(end, from + 0.1, fileLength);
+    const double duration = qMax(0.1, to - from);
     // ---- fluent progress sheet -------------------------------------------
     QDialog dlg(this);
     dlg.setWindowTitle("Exporting video");
@@ -1707,9 +1803,15 @@ bool MainWindow::exportToFile(const QString &out) {
     m_audio.allOff();
     std::atomic<bool> audioDone{false};
     bool audioOk = false;
-    std::thread audioThread([this, &audioDone, &cancelled, &audioOk, bpm, &tmp]() {
-        audioOk = m_audio.renderSong(m_song, bpm, tmp.path() + "/audio.wav", 2.0,
-                                     m_bassStyle, &cancelled);
+    std::thread audioThread([this, &audioDone, &cancelled, &audioOk, bpm, &tmp, midi, from, duration]() {
+        const QString wav = tmp.path() + "/audio.wav";
+        const bool rendered = midi
+                ? m_audio.renderMidiSong(m_midiPlayer->song(), m_midiPlayer->leftHand(),
+                                         m_midiPlayer->leftButtons(), wav, &cancelled)
+                : m_audio.renderSong(m_song, bpm, wav, 2.0, m_bassStyle, &cancelled);
+        // The sound is rendered whole and then cut down to the picked span, so
+        // the picture and the audio always cover the same seconds.
+        audioOk = rendered && trimWavFile(wav, from, duration);
         audioDone = true;
     });
     while (!audioDone) {
@@ -1764,6 +1866,8 @@ bool MainWindow::exportToFile(const QString &out) {
                      "-f", "rawvideo", "-pix_fmt", "rgba",
                      "-s", QString("%1x%2").arg(vw).arg(vh),
                      "-r", QString::number(fps), "-i", "-",
+                     "-ss", QString::number(from, 'f', 3),
+                     "-t", QString::number(duration, 'f', 3),
                      "-i", tmp.path() + "/audio.wav",
                      "-vf", "scale=trunc(iw/2)*2:trunc(ih/2)*2"};
     if (webm) {
@@ -1807,11 +1911,15 @@ bool MainWindow::exportToFile(const QString &out) {
         }
     };
     for (int f = 0; f < frames && !cancelled; ++f) {
-        const double t = f / (double)fps;
+        // The strip starts at the picked second, so frame 0 is "from" and not
+        // the beginning of the file.
+        const double t = from + f / (double)fps;
         const int step = (int)(t / beatSec);
         QSet<QString> active;
         QSet<int> bass;
-        if (step >= 0 && step < m_song.size()) {
+        if (midi) {
+            m_midiPlayer->handsAt(t, &active, &bass);
+        } else if (step >= 0 && step < m_song.size()) {
             const Theory::SongEvent &e = m_song[step];
             for (const QString &n : e.melody) active.insert(n);
             // Light what is actually sounding: the pattern alternates bass,

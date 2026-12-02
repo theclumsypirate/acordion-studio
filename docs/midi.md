@@ -23,6 +23,26 @@ file is split at middle C (MIDI 60):
 Each file plays at its own speed, note by note, so the rhythm is the one that
 was written, tempo changes and rubato included. Nothing is quantised to beats.
 
+## Playing a part of the file
+
+A bar under the stage follows the file while it plays, with the position on the
+left and the length on the right. Drag it to jump anywhere:
+
+* the file pauses while the bar moves and the keys that are held at that second
+  light up, so a chord is shown whole and not half triggered
+* letting go continues from where it was dropped if the file was playing
+  before the drag, and stays put if it was stopped
+* **Play** starts from the bar, **Stop** puts it back to the beginning
+* the arrows on a focused bar nudge the position by a second, or a tenth of a
+  second with `Shift`
+
+## Exporting a MIDI file
+
+**Export** works with a loaded file too, and opens the same range sheet as for
+a typed song (see [export.md](export.md)). The frame that is drawn at each
+second is the stage at that second, and the sound comes from the same file, so
+a single phrase can be exported without unloading anything.
+
 ## What is read from the file
 
 * all tracks and all formats (0, 1 and 2), running status, every track chunk

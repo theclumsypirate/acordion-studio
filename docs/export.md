@@ -10,6 +10,25 @@ SoundFont, then both are muxed by FFmpeg.
   drawn for, whatever the window size is.
 * A progress card shows the audio render and then the frames. **Cancel** (or
   `Esc`) stops either stage, kills the encoder and deletes the partial file.
+* Whatever is loaded is what gets exported: the typed song, or the MIDI file
+  when one is open.
+
+## Picking the part that goes into the video
+
+**Export** opens a sheet before anything is rendered. It names the source and
+shows a range bar over the whole file:
+
+* drag either end of the bar to pick the first and the last second; the label
+  under it reads `From 0:12 to 0:47 · 0:35 of 3:21`
+* the arrows move the selected end, one second at a time and a tenth of a
+  second with `Shift`; `Tab` switches between the two ends
+* **Whole file** puts the bar back to the full length
+* a selection is never shorter than half a second, which is what the encoder
+  needs to write a frame
+
+The audio is rendered whole and then cut down to the picked span, so the sound
+and the picture always cover the same seconds. The range is not remembered
+between exports: each one starts on the whole file.
 
 ## Requirements
 

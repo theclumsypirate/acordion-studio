@@ -26,7 +26,7 @@ public:
 
     // Export the current song to an MP4/WebM file.  Also used by the headless
     // --export mode, so the checked path is the one the Export button runs.
-    bool exportToFile(const QString &out);
+    bool exportToFile(const QString &out, double start = 0.0, double end = -1.0);
     void setSong(const QString &melody, const QString &bass, int bpm);
     // Applies a ready-made pair of presets ("stradella" / "msbasic") and
     // remembers the choice.  Returns false when the samples cannot be loaded.
@@ -58,6 +58,10 @@ private slots:
     void importMidi();
     void clearMidi();
     void tick();
+    // Length of whatever would be exported right now, in seconds.
+    double exportLength() const;
+    // Sheet with the time range; false when the user cancels it.
+    bool askExportRange(double *start, double *end);
     // Moves the playhead while a MIDI file plays, and seeks when it is dragged.
     void updateTransport();
     void resetTransport();
