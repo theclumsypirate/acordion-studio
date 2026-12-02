@@ -56,6 +56,12 @@ the melody, and the first beat of the bar carries a little more weight than
 the answering chords. The walk in the default style alternates bar by bar, so
 a repeated chord does not sit on the same row forever.
 
+The alternate bass style keeps the chord on two and four but takes its bass
+notes from the counterbass row instead of the root, which is what players
+mean by "alternate bass" or "counterbass and chord" (R. Stradling, *Fingering
+the Bass*; Accordion Love, *Alternate Bass Technique*). A minor chord still
+walks to the fifth, because the counterbass would clash with the right hand.
+
 Single notes (`C2`) are held as one bass note and get no chord, which is handy
 for the last beat of a piece.
 
@@ -65,17 +71,18 @@ touching the song:
 | Style | What the left hand plays |
 | --- | --- |
 | Stradella | Bass, chord, counterbass or fifth, chord. |
+| Alternate bass | Counterbass on one and three, the chord on two and four. |
 | Oom-pah | Bass, chord, fifth, chord. |
 | Waltz | Three beats per bar: bass, chord, chord. |
 | March | Bass on one and three, a chord on two and four. |
 | Bass only | One bass note per beat, no chords. |
 | Chords only | A short chord on every beat. |
 
-The choice is saved as `song/bassStyle` and applies to playback and to the
-exported video. A headless export can set it directly:
+The choice is saved by name as `song/bassStyle` and applies to playback and to
+the exported video. A headless export can set it directly:
 
 ```bash
-./acordion-qt --export out.mp4 --song song.txt --bpm 120 --style "Oom-pah"
+./acordion-qt --export out.mp4 --song song.txt --bpm 120 --bass-style "Oom-pah"
 ```
 
 ## Tempo

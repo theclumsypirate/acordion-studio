@@ -273,9 +273,12 @@ QWidget *MainWindow::buildPerformPage() {
     styleLabel->setObjectName("field");
     m_styleBox = new QComboBox(song);
     for (const QString &name : Theory::bassStyleNames()) m_styleBox->addItem(name);
-    const int savedStyle = QSettings("Acordion", "Studio").value("song/bassStyle", 0).toInt();
+    // The style is stored by name, not by index, so a new style added to the
+    // list does not silently turn a saved "Waltz" into something else.
+    const QString savedStyle = QSettings("Acordion", "Studio").value("song/bassStyle").toString();
+    const int savedIndex = Theory::bassStyleNames().indexOf(savedStyle);
     m_bassStyle = static_cast<Theory::BassStyle>(
-            qBound(0, savedStyle, Theory::bassStyleNames().size() - 1));
+            qBound(0, savedIndex < 0 ? 0 : savedIndex, Theory::bassStyleNames().size() - 1));
     m_styleBox->setCurrentIndex((int)m_bassStyle);
     m_styleBox->setFixedWidth(170);
     m_styleBox->setToolTip(Theory::bassStyleHint(m_bassStyle));
@@ -283,7 +286,8 @@ QWidget *MainWindow::buildPerformPage() {
             [this](int index) {
                 m_bassStyle = static_cast<Theory::BassStyle>(
                         qBound(0, index, Theory::bassStyleNames().size() - 1));
-                QSettings("Acordion", "Studio").setValue("song/bassStyle", index);
+                QSettings("Acordion", "Studio").setValue("song/bassStyle",
+                        Theory::bassStyleNames().value(index));
                 m_styleBox->setToolTip(Theory::bassStyleHint(m_bassStyle));
             });
     styleRow->addWidget(styleLabel);

@@ -44,9 +44,24 @@ int main(int argc, char *argv[]) {
         else if (a == "--song" && i + 1 < argc) songFile = argv[++i];
         else if (a == "--bpm" && i + 1 < argc) exportBpm = QString(argv[++i]).toInt();
         else if (a == "--sound" && i + 1 < argc) exportSound = argv[++i];
-        else if (a == "--style" && i + 1 < argc) exportStyle = argv[++i];
+        // "--style" is taken by Qt's own QApplication option, so the bass style
+        // has its own name; the old spelling is still accepted.
+        else if ((a == "--bass-style" || a == "--style") && i + 1 < argc) exportStyle = argv[++i];
         else if (a == "--list-presets") listPresets = true;
     }
+    // Qt reads "--style" as its own widget style, so drop the bass style
+    // arguments before the application object is created.
+    int kept = 1;
+    for (int i = 1; i < argc; ++i) {
+        const QString a = argv[i];
+        if (a == "--bass-style" || a == "--style") {
+            if (i + 1 < argc) ++i;
+            continue;
+        }
+        argv[kept++] = argv[i];
+    }
+    argc = kept;
+    argv[kept] = nullptr;
     if (listPresets) {
         QApplication app(argc, argv);
         AudioEngine engine;

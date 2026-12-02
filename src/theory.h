@@ -169,14 +169,17 @@ inline QString fifthOf(const QString &root) {
 
 // Which left-hand figure the player wants.  The song only names the chord; the
 // style decides how the bass row and the chord rows are used.
-enum class BassStyle { Stradella, OomPah, Waltz, March, BassOnly, ChordsOnly };
+enum class BassStyle { Stradella, AlternateBass, OomPah, Waltz, March, BassOnly, ChordsOnly };
 
 inline QStringList bassStyleNames() {
-    return {"Stradella", "Oom-pah", "Waltz", "March", "Bass only", "Chords only"};
+    return {"Stradella", "Alternate bass", "Oom-pah", "Waltz", "March", "Bass only",
+            "Chords only"};
 }
 
 inline QString bassStyleHint(BassStyle style) {
     switch (style) {
+    case BassStyle::AlternateBass:
+        return "Counterbass on one and three, the chord on two and four.";
     case BassStyle::OomPah:
         return "Root on one, chord on two, fifth on three, chord on four.";
     case BassStyle::Waltz:
@@ -216,6 +219,8 @@ inline QVector<LeftHandHit> leftHandPattern(const QString &token, int beatIndex,
     const int pos = ((beatIndex % 4) + 4) % 4;
     const int bar = (beatIndex >= 0 ? beatIndex : 0) / 4;
     const QString chordKind = quality.isEmpty() ? QString("maj") : quality;
+    const bool majorish = quality.isEmpty() || quality == "maj" || quality == "7" ||
+                          quality == "maj7" || quality == "aug";
     const float wobble = ((beatIndex * 37 + 11) % 17 - 8) * 0.006f;
 
     if (quality.isEmpty() && single) {
@@ -224,6 +229,18 @@ inline QVector<LeftHandHit> leftHandPattern(const QString &token, int beatIndex,
         return hits;
     }
     switch (style) {
+    case BassStyle::AlternateBass:
+        // Alternate bass: the buttons under the chord, not the root. The
+        // counterbass is a major third up, so it only sounds under a major or
+        // dominant chord; a minor chord takes the fifth instead.
+        if (pos % 2 == 0) {
+            const bool cb = majorish;
+            hits.append({cb ? "cb" : "bass", cb ? root : fifthOf(root), 0.0, 0.58,
+                         (pos == 0 ? 1.0f : 0.9f) + wobble});
+        } else {
+            hits.append({chordKind, root, 0.0, 0.45, 0.82f + wobble});
+        }
+        return hits;
     case BassStyle::BassOnly:
         // One bass per beat; the fifth keeps the line moving.
         hits.append({"bass", pos == 2 ? fifthOf(root) : root, 0.0, 0.5,
@@ -276,8 +293,6 @@ inline QVector<LeftHandHit> leftHandPattern(const QString &token, int beatIndex,
     // the fifth instead, otherwise the left hand fights the right one.
     QString kind = "bass";
     QString bassRoot = root;
-    const bool majorish = quality.isEmpty() || quality == "maj" || quality == "7" ||
-                          quality == "maj7" || quality == "aug";
     if (majorish && bar % 2 == 0) kind = "cb";
     else bassRoot = fifthOf(root);
     hits.append({kind, bassRoot, 0.0, 0.58, 0.9f + wobble});
