@@ -242,7 +242,9 @@ QString styleSheet() {
         "QLabel#h2 { font-size: 15px; font-weight: 600; color: @text; }\n"
         "QLabel#sub { font-size: 13px; color: @dim; }\n"
         "QLabel#field { font-size: 11px; font-weight: 600; color: @dim; }\n"
-        "QLabel#logo { background: @accent; color: @onAccent; border-radius: 11px; font-size: 19px; font-weight: 700; }\n"
+        // The logo carries a picture, so it only rounds the corners.
+ "QLabel#logo { background: transparent; border-radius: 11px; }\n"
+ "QLabel#logoLetter { background: @accent; color: @onAccent; border-radius: 11px; font-size: 19px; font-weight: 700; }\n"
         "QLabel#brand { font-size: 16px; font-weight: 700; color: @text; }\n"
         "QLabel#brandSub { font-size: 10px; font-weight: 600; color: @faint; }\n"
         "QPlainTextEdit { background: @cardSoft; border: 1px solid @strokeSoft; border-radius: 9px; padding: 8px 10px; color: @text; font-size: 14px; selection-background-color: @accent; selection-color: @onAccent; }\n"

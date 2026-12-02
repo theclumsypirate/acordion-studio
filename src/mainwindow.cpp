@@ -26,10 +26,18 @@
 #include <QLockFile>
 #include <QStandardPaths>
 #include <QThread>
+#include <QPixmap>
+#include <QPainter>
+#include <QPainterPath>
 #include <algorithm>
 
 #ifndef ASSET_DIR
 #define ASSET_DIR "assets"
+#endif
+
+// The brand mark in the sidebar is the same picture the window icon uses.
+#ifndef APP_ICON
+#define APP_ICON ASSET_DIR "/../icon.jpg"
 #endif
 
 #include "renderer.h"
@@ -116,10 +124,35 @@ QWidget *MainWindow::buildSidebar() {
 
     QHBoxLayout *brand = new QHBoxLayout;
     brand->setSpacing(12);
-    QLabel *logo = new QLabel("A", side);
+    QLabel *logo = new QLabel(side);
     logo->setObjectName("logo");
     logo->setAlignment(Qt::AlignCenter);
     logo->setFixedSize(38, 38);
+ // The mark is the application icon itself: scaled into the slot, rounded to
+ // the same 11 px the letter badge used and drawn at the screen's pixel ratio
+ // so it stays sharp on a high density display.
+ const int box = 38;
+ const qreal ratio = logo->devicePixelRatioF();
+ const QPixmap mark(QString::fromUtf8(APP_ICON));
+ if (mark.isNull()) {
+ logo->setObjectName("logoLetter");
+ logo->setText("A");
+ } else {
+ QPixmap rounded(QSize(box, box) * ratio);
+ rounded.setDevicePixelRatio(ratio);
+ rounded.fill(Qt::transparent);
+ QPainter painter(&rounded);
+ painter.setRenderHint(QPainter::Antialiasing, true);
+ QPainterPath clip;
+ clip.addRoundedRect(QRectF(0, 0, box, box), 11, 11);
+ painter.setClipPath(clip);
+ QPixmap scaled = mark.scaled(QSize(box, box) * ratio,
+ Qt::KeepAspectRatioByExpanding, Qt::SmoothTransformation);
+ scaled.setDevicePixelRatio(ratio);
+ painter.drawPixmap(0, 0, scaled);
+ painter.end();
+ logo->setPixmap(rounded);
+ }
     brand->addWidget(logo);
 
     QVBoxLayout *names = new QVBoxLayout;
