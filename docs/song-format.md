@@ -50,6 +50,12 @@ the counterbass (a major third up) or to the fifth, and beats two and four
 answer with a short chord. Under a minor chord the counterbass is left out, because it
 would clash with the right hand, and the fifth is used instead.
 
+Every style follows the usual advice for the left hand: the bass button is
+kept short and the chords shorter still, so the accompaniment does not cover
+the melody, and the first beat of the bar carries a little more weight than
+the answering chords. The walk in the default style alternates bar by bar, so
+a repeated chord does not sit on the same row forever.
+
 Single notes (`C2`) are held as one bass note and get no chord, which is handy
 for the last beat of a piece.
 
@@ -61,9 +67,9 @@ touching the song:
 | Stradella | Bass, chord, counterbass or fifth, chord. |
 | Oom-pah | Bass, chord, fifth, chord. |
 | Waltz | Three beats per bar: bass, chord, chord. |
-| March | Bass on beat one, a chord on every other beat. |
+| March | Bass on one and three, a chord on two and four. |
 | Bass only | One bass note per beat, no chords. |
-| Chords only | A chord on every beat. |
+| Chords only | A short chord on every beat. |
 
 The choice is saved as `song/bassStyle` and applies to playback and to the
 exported video. A headless export can set it directly:

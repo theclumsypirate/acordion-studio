@@ -178,28 +178,36 @@ inline QStringList bassStyleNames() {
 inline QString bassStyleHint(BassStyle style) {
     switch (style) {
     case BassStyle::OomPah:
-        return "Bass on the beat, chord on the off-beat, fifth on beat three.";
+        return "Root on one, chord on two, fifth on three, chord on four.";
     case BassStyle::Waltz:
-        return "Three beats per bar: bass, chord, chord.";
+        return "Three beats per bar: a long bass, then two short chords.";
     case BassStyle::March:
-        return "Bass on beat one, a chord on every other beat.";
+        return "Bass on one and three, a chord on two and four.";
     case BassStyle::BassOnly:
         return "One bass note per beat, no chords.";
     case BassStyle::ChordsOnly:
-        return "A chord on every beat.";
+        return "A short chord on every beat.";
     case BassStyle::Stradella:
     default:
         return "Bass, chord, counterbass or fifth, chord.";
     }
 }
 
-// Left hand for one beat of a song.  The Stradella style puts the root bass on
-// beat one, the counterbass (or the fifth, alternating bar by bar) on beat three
-// and a short chord on beats two and four.  The other styles keep the same
-// idea but with a different figure, so a song written as one chord per beat can
-// sound like a waltz, a march, or bass only.
+// Left hand for one beat of a song.
+//
+// The figures follow how Stradella players actually accompany: the bass stays
+// short and each hit stops just before the next beat, so the buttons
+// re-articulate instead of blurring into one another (Accordion Life Academy,
+// "7 Bass Patterns", and Accordion Love, left hand waltz rhythm).
+//
+// Stradella: root on one, a short chord on two, the counterbass (or the fifth)
+// on three, a short chord on four. The counterbass row is a major third above
+// the root, so it only belongs under a major or dominant chord; under a minor
+// chord the player walks to the fifth instead, otherwise the left hand fights
+// the right one. The walk alternates bar by bar, as most players do, so a
+// repeated chord does not stay on one row forever.
 inline QVector<LeftHandHit> leftHandPattern(const QString &token, int beatIndex,
-                                            BassStyle style = BassStyle::Stradella) {
+                                            BassStyle style = BassStyle::Stradella) { 
     QVector<LeftHandHit> hits;
     QString root, quality;
     bool single = false;
@@ -217,48 +225,62 @@ inline QVector<LeftHandHit> leftHandPattern(const QString &token, int beatIndex,
     }
     switch (style) {
     case BassStyle::BassOnly:
-        hits.append({"bass", pos == 2 ? fifthOf(root) : root, 0.0, 0.45, 0.92f + wobble});
+        // One bass per beat; the fifth keeps the line moving.
+        hits.append({"bass", pos == 2 ? fifthOf(root) : root, 0.0, 0.5,
+                     (pos == 2 ? 0.9f : 0.98f) + wobble});
         return hits;
     case BassStyle::ChordsOnly:
-        hits.append({chordKind, root, 0.0, 0.38, 0.85f + wobble});
+        // Short, even taps: a long chord smothers the melody.
+        hits.append({chordKind, root, 0.0, 0.28,
+                     (pos == 0 ? 0.84f : 0.78f) + wobble});
         return hits;
     case BassStyle::Waltz: {
+        // Bass, chord, chord. The bass sounds through the bar and the two
+        // chords stay light, as waltz players are taught.
         const int w = ((beatIndex % 3) + 3) % 3;
-        if (w == 0) hits.append({"bass", root, 0.0, 0.5, 1.0f + wobble});
-        else hits.append({chordKind, root, 0.02, 0.36, 0.8f + wobble});
+        if (w == 0) hits.append({"bass", root, 0.0, 0.86, 1.0f + wobble});
+        else hits.append({chordKind, root, 0.0, 0.62, (w == 1 ? 0.86f : 0.78f) + wobble});
         return hits;
     }
     case BassStyle::March:
-        if (pos == 0) hits.append({"bass", root, 0.0, 0.45, 1.0f + wobble});
-        else hits.append({chordKind, root, 0.02, 0.3, 0.8f + wobble});
+        // Bass on one and three, a chord on two and four; the first beat is
+        // the accent and the bass pair moves root - fifth.
+        if (pos % 2 == 0)
+            hits.append({"bass", pos == 2 ? fifthOf(root) : root, 0.0, 0.62,
+                         (pos == 0 ? 1.0f : 0.9f) + wobble});
+        else
+            hits.append({chordKind, root, 0.0, 0.55,
+                         (pos == 1 ? 0.82f : 0.76f) + wobble});
         return hits;
     case BassStyle::OomPah:
-        if (pos == 0) hits.append({"bass", root, 0.0, 0.5, 1.0f + wobble});
-        else if (pos == 2) hits.append({"bass", fifthOf(root), 0.0, 0.5, 0.9f + wobble});
-        else hits.append({chordKind, root, 0.02, 0.4, 0.82f + wobble});
+        // The polka triangle: root, chord, fifth, chord.
+        if (pos == 0) hits.append({"bass", root, 0.0, 0.58, 1.0f + wobble});
+        else if (pos == 2) hits.append({"bass", fifthOf(root), 0.0, 0.58, 0.92f + wobble});
+        else hits.append({chordKind, root, 0.0, 0.45, 0.82f + wobble});
         return hits;
     case BassStyle::Stradella:
     default:
         break;
     }
     if (pos == 1 || pos == 3) {
-        // Beats two and four answer the bass with a chord, the classic oom-pah.
-        hits.append({chordKind, root, 0.02, 0.4, 0.82f + wobble});
+        // Beats two and four answer the bass with a short chord.
+        hits.append({chordKind, root, 0.0, 0.45, (pos == 1 ? 0.84f : 0.78f) + wobble});
         return hits;
     }
     if (pos == 0) {
-        hits.append({"bass", root, 0.0, 0.5, 1.0f + wobble});
+        hits.append({"bass", root, 0.0, 0.58, 1.0f + wobble});
         return hits;
     }
     // The counterbass row is a major third above the root, so it only belongs
-    // under a major or dominant chord.  Under a minor chord the player walks to
+    // under a major or dominant chord. Under a minor chord the player walks to
     // the fifth instead, otherwise the left hand fights the right one.
     QString kind = "bass";
     QString bassRoot = root;
-    const bool majorish = quality.isEmpty() || quality == "maj" || quality == "7" || quality == "maj7";
+    const bool majorish = quality.isEmpty() || quality == "maj" || quality == "7" ||
+                          quality == "maj7" || quality == "aug";
     if (majorish && bar % 2 == 0) kind = "cb";
     else bassRoot = fifthOf(root);
-    hits.append({kind, bassRoot, 0.0, 0.5, 0.9f + wobble});
+    hits.append({kind, bassRoot, 0.0, 0.58, 0.9f + wobble});
     return hits;
 }
 
