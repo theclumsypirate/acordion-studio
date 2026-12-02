@@ -4,7 +4,7 @@
   <h1 align="center">Acordion Studio</h1>
 </div>
 
-A small Qt 6 accordion studio: write the melody and the bass line of a song,
+In Accordion Studio: write the melody and the bass line of a song,
 press **Play** and watch the keys light up on the instrument. The same song can
 be exported to a video with real SoundFont audio.
 
