@@ -29,6 +29,10 @@ AGENTS.md
 .sf2probe/
 .audio_test/
 
+# The published screenshot lives in docs/; a copy dropped at the root is
+# scratch and must not come back.
+/GUI_screen.png
+
 # ---- local scratch and render output ----
 # Images, frames and clips produced while building the model.
 images_scratch/
