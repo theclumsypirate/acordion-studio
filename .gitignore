@@ -51,8 +51,10 @@ frames/
 third_party/f3d/
 
 # ---- additional sample sets ----
-# The optional MS Basic SF3 is 51 MB and stays on this machine only.
+# The MS Basic SF3 is 51 MB, so it travels through Git LFS (see .gitattributes).
+# Other sound fonts stay on this machine only.
 *.sf3
+!third_party/accordion-model/MS Basic.sf3
 
 # ---- 3D models ----
 # Only the closed accordion ships; the rest stay local.

@@ -1,0 +1,3 @@
+# The General MIDI set that "Accordion MS" plays. It is 51 MB, so it travels
+# through Git LFS instead of the repository itself.
+third_party/accordion-model/MS Basic.sf3 filter=lfs diff=lfs merge=lfs -text
