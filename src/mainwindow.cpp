@@ -313,7 +313,7 @@ QWidget *MainWindow::buildSidebar() {
     themeRow->addWidget(m_darkSwitch);
     v->addLayout(themeRow);
 
-    QLabel *version = new QLabel("Stradella 120 \u00b7 v1.0", side);
+    QLabel *version = new QLabel("v1.0.1", side);
     version->setObjectName("field");
     v->addWidget(version);
     return panel;

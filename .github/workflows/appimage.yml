@@ -23,9 +23,6 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
-        with:
-          # The General MIDI sound font is 51 MB and lives in Git LFS.
-          lfs: true
 
       - name: Resolve version
         env:
@@ -90,13 +87,17 @@ jobs:
                    AppDir/usr/share/icons/hicolor/512x512/apps
           install -m 0755 build/acordion-qt AppDir/usr/bin/
           install -m 0755 ffmpeg AppDir/usr/bin/
-          # Artwork, maps and both sound fonts. The Blender models are left
-          # out: only the closed accordion is compiled in.
+          # Artwork and maps. The Blender models are left out: only the closed
+          # accordion is compiled in.
           rsync -a --exclude '*.glb' --exclude '*.desktop' assets/ AppDir/assets/
-          # "Accordion MS" is program 21 of the General MIDI set and the file is
-          # kept in Git LFS, so it is not part of the assets folder above.
-          install -m 0644 'third_party/accordion-model/MS Basic.sf3' \
-            'AppDir/assets/MS Basic.sf3'
+          # "Accordion MS" is program 21 of the General MIDI set. The 51 MB file
+          # is tracked with Git LFS, so the shallow checkout only carries the
+          # pointer; the font itself comes from the repository. The commit is
+          # pinned, so a tag is built with the file it was made on.
+          wget -q -O 'AppDir/assets/MS Basic.sf3' \
+            "https://media.githubusercontent.com/media/theclumsypirate/acordion-studio/${GITHUB_SHA}/third_party/accordion-model/MS%20Basic.sf3"
+          # A pointer would be 133 bytes and would grey the option out silently.
+          test "$(stat -c %s 'AppDir/assets/MS Basic.sf3')" -gt 40000000
           install -m 0644 splash_screen.jpg icon.jpg LICENSE AppDir/
           convert icon.jpg -resize 512x512 \
             AppDir/usr/share/icons/hicolor/512x512/apps/acordion-studio.png
@@ -177,8 +178,9 @@ jobs:
           fi
           # The artwork and the sounds are opened relative to the mount point.
           test -f squashfs-root/assets/stradella_extended.sf2
-          # "Accordion MS" greys out without the General MIDI set.
-          test -s 'squashfs-root/assets/MS Basic.sf3'
+          # "Accordion MS" greys out without the General MIDI set, and a Git LFS
+          # pointer of 133 bytes would look like it is there while being silent.
+          test "$(stat -c %s 'squashfs-root/assets/MS Basic.sf3')" -gt 40000000
           test -f squashfs-root/assets/accordion_front.png
           test -f squashfs-root/assets/acordion_transparent.png
           test -f squashfs-root/splash_screen.jpg
