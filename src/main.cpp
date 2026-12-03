@@ -12,6 +12,7 @@
 #include <QSurfaceFormat>
 #include <QSplashScreen>
 #include <QIcon>
+#include <QLoggingCategory>
 
 #include "mainwindow.h"
 
@@ -65,6 +66,14 @@ static void followInstallLayout(char *argv0) {
 int main(int argc, char *argv[]) {
     QCoreApplication::setApplicationName("Acordion Studio");
     followInstallLayout(argv[0]);
+    // KIO's directory model prints one warning for every file a background job
+    // removed from the folder a dialog is standing in, and a single visit to a
+    // busy Downloads folder fills the terminal with them. That is KIO's own
+    // bookkeeping and nothing the app can act on, so the category is muted and
+    // the app's own messages stay readable.
+    const QByteArray rules = qgetenv("QT_LOGGING_RULES");
+    QLoggingCategory::setFilterRules(QString::fromLocal8Bit(rules.isEmpty() ? "" : rules + ";")
+                                     + QStringLiteral("kf.kio.widgets.kdirmodel.warning=false"));
 
     // Headless export: runs the same encoder path as the Export button, so it
     // can be checked from a terminal without capturing the GUI.

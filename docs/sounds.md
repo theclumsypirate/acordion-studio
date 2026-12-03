@@ -27,7 +27,9 @@ bank 0, program 21 (*Accordion*), shown as *Accordion MS* in the settings page.
 The left hand keeps the Stradella bass, so only the melody changes.
 
 The file is **not** published with the repository: it is 51 MB and is
-git-ignored (`*.sf3`). To enable the option, copy it next to the other assets:
+git-ignored (`*.sf3`). The release AppImage fetches the General MIDI set while
+it is built and ships it under this name, so *Accordion MS* is there out of the
+box. A local build still has to copy it next to the other assets:
 
 ```bash
 cp '/path/to/MS Basic.sf3' assets/

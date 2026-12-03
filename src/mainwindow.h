@@ -17,6 +17,7 @@
 
 class QStackedWidget;
 class QComboBox;
+class QSlider;
 class QPropertyAnimation;
 
 class MainWindow : public QMainWindow {
@@ -109,6 +110,8 @@ private:
     int presetIndex(const ChannelPreset &channel) const;
     void updateSessionInfo();
     int songBpm() const;
+    // Carries the tempo typed in the window over to the loaded MIDI file.
+    void applyMidiTempo();
     void highlightBass(const QSet<int> &ids);
     void setActiveBassIds(const QSet<int> &ids);
     QSet<int> bassIdsForLabels(const QSet<QString> &labels) const;
@@ -152,6 +155,8 @@ private:
     QLabel *m_pageSub = nullptr;
     QLabel *m_aboutInfo = nullptr;
     QLabel *m_soundInfo = nullptr;
+    QSlider *m_lightSlider = nullptr;
+    QLabel *m_lightValue = nullptr;
     Fluent::PushButton *m_melodyPresetButton = nullptr;
     Fluent::PushButton *m_stradellaButton = nullptr;
     QComboBox *m_styleBox = nullptr;
@@ -201,4 +206,15 @@ private:
     // folders. Each user has their own settings, so each keeps their own.
     QString lastDir(const QString &key, QStandardPaths::StandardLocation fallback) const;
     void rememberDir(const QString &key, const QString &file);
+    // Plasma has its own file dialog, kdialog, and it is the only one that looks
+    // like the desktop; the Qt widgets stay for the sessions that have it not.
+    bool useDesktopDialog() const;
+    QString desktopDialog(bool save, const QString &title, const QString &start,
+                          const QString &patterns, bool *handled);
+    QString openFileDialog(const QString &title, const QString &start, const QString &filter,
+                           const QString &patterns);
+    QString saveFileDialog(const QString &title, const QString &start, const QString &filter,
+                           const QString &patterns);
+    // Only the settings page owns one, so the check may outlive a rebuild.
+    QComboBox *m_dialogBox = nullptr;
 };

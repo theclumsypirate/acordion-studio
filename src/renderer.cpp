@@ -222,6 +222,7 @@ bool Renderer::loadModel(const QString &path, QString *error) {
     m_cutout = QImage(info.absoluteDir().filePath("acordion_transparent.png"));
     if (m_cutout.isNull())
         qWarning("Renderer: accordion cut-out not found next to %s", qPrintable(path));
+    m_artLit = QImage(); // the lit copy follows whatever the stage draws now
     // Load key polygons from key_map.json. The path must not depend on the
     // working directory, otherwise launching the binary from anywhere else
     // silently disables every highlight.
@@ -318,6 +319,7 @@ void Renderer::setActiveBassIds(const QSet<int> &ids) {
 
 void Renderer::setBackdrop(const QImage &image) {
     m_backdrop = image;
+    m_artLit = QImage();
     // "No backdrop" clears the picture and leaves the stage on the theme
     // background, the same look the app had before any photo was chosen.
     m_backdropEnabled = !image.isNull();
@@ -333,6 +335,7 @@ void Renderer::setBackdropPlacement(float zoom, const QPointF &center) {
 void Renderer::setBackdropEnabled(bool enabled) {
     if (m_backdropEnabled == enabled) return;
     m_backdropEnabled = enabled;
+    m_artLit = QImage(); // the picture behind the keys swaps with the cut-out
     update();
 }
 
@@ -404,7 +407,9 @@ QImage Renderer::grabFramebuffer() const {
     p.setRenderHint(QPainter::Antialiasing, true);
     p.setRenderHint(QPainter::SmoothPixmapTransform, true);
     paintCanvas(p, size());
-    p.drawImage(rect(), stageArt().scaled(size(), Qt::IgnoreAspectRatio, Qt::SmoothTransformation));
+    // Already the size of the stage: scaling it again would copy the whole
+    // picture on every frame for nothing.
+    p.drawImage(rect(), scaledLitArt());
     renderScene(p);
     return img;
 }
@@ -426,7 +431,9 @@ void Renderer::paintEvent(QPaintEvent *event) {
     // them or a highlight sits a few pixels off its key. The opaque picture
     // covers the whole stage, so a lingering page behind it cannot show
     // through after switching pages.
-    p.drawImage(rect(), stageArt().scaled(size(), Qt::IgnoreAspectRatio, Qt::SmoothTransformation));
+    // Already the size of the stage: scaling it again would copy the whole
+    // picture on every frame for nothing.
+    p.drawImage(rect(), scaledLitArt());
     renderScene(p);
 }
 
@@ -436,6 +443,46 @@ const QImage &Renderer::scaledArt() const {
         m_artScaledSize = size();
     }
     return m_artScaled;
+}
+
+// The light is a gamma lift and not a multiply: a multiply clips the pale
+// bellows to white while the dark case barely moves, which reads as a broken
+// photo instead of a brighter instrument. The gamma leaves the highlights
+// alone and lifts the shadows, and the masks are built from the untouched copy
+// so a brighter stage never changes which pixels count as a white key.
+const QImage &Renderer::scaledLitArt() const {
+    const float light = std::clamp(m_light, 0.5f, 2.0f);
+    if (qFuzzyCompare(light, 1.0f)) return scaledArt();
+    if (!m_artLit.isNull() && m_artLitSize == size() && qFuzzyCompare(m_artLitLight, light))
+        return m_artLit;
+    QImage lit = stageArt().scaled(size(), Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
+    if (!lit.isNull()) {
+        QImage straight = lit.convertToFormat(QImage::Format_ARGB32);
+        uchar table[256];
+        const double gamma = 1.0 / double(light);
+        for (int i = 0; i < 256; ++i)
+            table[i] = uchar(std::clamp(int(std::pow(i / 255.0, gamma) * 255.0 + 0.5), 0, 255));
+        for (int y = 0; y < straight.height(); ++y) {
+            QRgb *line = reinterpret_cast<QRgb *>(straight.scanLine(y));
+            for (int x = 0; x < straight.width(); ++x) {
+                const QRgb s = line[x];
+                line[x] = qRgba(table[qRed(s)], table[qGreen(s)], table[qBlue(s)], qAlpha(s));
+            }
+        }
+        lit = straight;
+    }
+    m_artLit = lit;
+    m_artLitSize = size();
+    m_artLitLight = light;
+    return m_artLit;
+}
+
+void Renderer::setInstrumentLight(float v) {
+    v = std::clamp(v, 0.5f, 2.0f);
+    if (qFuzzyCompare(v, m_light)) return;
+    m_light = v;
+    m_artLit = QImage(); // the cached picture was lifted with the old value
+    update();
 }
 
 // A lit key has to fade at its edge: a hard stop on the polygon outline is

@@ -45,6 +45,9 @@ public:
     // map exactly, and a larger number squeezes every gap and note by the same
     // factor so a rehearsal run keeps the rhythm it would have on stage.
     double speed = 1.0;
+    // Moves the factor on the file that is already open, keeping the bar the
+    // transport was at, so a tempo typed in the window is heard at once.
+    void setSpeed(double value);
 
 public slots:
     void play();

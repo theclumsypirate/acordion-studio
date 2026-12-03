@@ -25,6 +25,11 @@ public:
     void setActiveBassIds(const QSet<int> &ids);
     void setSqueeze(float v);
     float squeeze() const;
+    // How much light falls on the instrument: 1.0 is the artwork as drawn, a
+    // larger value lifts the shadows so the stage can be brightened from the
+    // settings without touching the picture on disk.
+    void setInstrumentLight(float v);
+    float instrumentLight() const { return m_light; }
     // Colour of the highlight painted over a pressed key / bass button.
     void setKeyHighlight(const QColor &c);
     void setBassHighlight(const QColor &c);
@@ -67,6 +72,10 @@ private:
     void drawWhiteKey(QPainter &p, const QPolygonF &poly) const;
     // The artwork at the widget size, cached for the key masks above.
     const QImage &scaledArt() const;
+    // The same picture with the stage light applied, which is what the stage
+    // draws. The masks keep reading the untouched copy, so a brighter stage
+    // does not change which pixels count as a white key.
+    const QImage &scaledLitArt() const;
     // Raster masks, so the white layer can be cut by what is drawn rather than
     // by a polygon: a path subtraction leaves a sliver along a shared edge, and
     // the grey tip of a sharp lies outside its own outline.
@@ -89,6 +98,10 @@ private:
     QVector<QPolygonF> m_bassPolyById;
     mutable QImage m_artScaled;
     mutable QSize m_artScaledSize{-1, -1};
+    mutable QImage m_artLit;
+    mutable QSize m_artLitSize{-1, -1};
+    mutable float m_artLitLight = 1.f;
+    float m_light = 1.f;
     mutable QImage m_blackMask;
     mutable QSize m_blackMaskSize{-1, -1};
     mutable QSet<QString> m_blackMaskPressed;

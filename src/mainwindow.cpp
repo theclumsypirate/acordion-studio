@@ -8,6 +8,7 @@
 #include <QKeyEvent>
 #include <QFileDialog>
 #include <QComboBox>
+#include <QSlider>
 #include <QSignalBlocker>
 #include <QFileInfo>
 #include <QProcess>
@@ -27,6 +28,7 @@
 #include <QStandardPaths>
 #include <QThread>
 #include <QPropertyAnimation>
+#include <QEventLoop>
 #include "backgroundeditor.h"
 #include <QMouseEvent>
 #include <QResizeEvent>
@@ -48,6 +50,20 @@
 #include "renderer.h"
 #include "audio.h"
 #include "theory.h"
+
+// Plasma ships its file dialog as a separate program. Using it keeps the dialog
+// the user already knows, and it keeps KIO out of the process: the Qt widgets
+// on Plasma go through the same KIO stack and print "kdirmodel: No node found"
+// for every file that disappears from the folder while the dialog is open.
+static bool plasmaSession() {
+    const QByteArray desktop = qgetenv("XDG_CURRENT_DESKTOP").toUpper();
+    return desktop.contains("KDE") || !qgetenv("KDE_FULL_SESSION").isEmpty()
+           || qgetenv("XDG_SESSION_DESKTOP").toUpper().startsWith("KDE");
+}
+
+static QString kdialogTool() {
+    return QStandardPaths::findExecutable(QStringLiteral("kdialog"));
+}
 
 // Minutes and seconds, the way every player shows a length.
 static QString clockText(double seconds) {
@@ -97,6 +113,8 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
     m_renderer = new Renderer(this);
     m_renderer->setKeyHighlight(QColor(settings.value("appearance/keyHighlight", "#5AB4FF").toString()));
     m_renderer->setBassHighlight(QColor(settings.value("appearance/bassHighlight", "#FFB048").toString()));
+    m_renderer->setInstrumentLight(
+            qBound(60, settings.value("appearance/stageLight", 100).toInt(), 200) / 100.0f);
     const bool modelOk = m_renderer->loadModel(QString(ASSET_DIR) + "/accordion_front.png", &modelError);
     // A saved photo is restored here, before the window is built, so the stage
     // never flashes the plain background while the settings page loads it.
@@ -506,9 +524,14 @@ QWidget *MainWindow::buildPerformPage() {
     m_bpm->setFixedWidth(108);
     m_bpm->setAlignment(Qt::AlignCenter);
     m_bpm->setValue(qBound(40, QSettings("Acordion", "Studio").value("song/bpm", 120).toInt(), 240));
+    m_bpm->setToolTip("Tempo of the typed song, and of the loaded MIDI file: "
+                      "the file keeps its own rhythm, only faster or slower.");
     connect(m_bpm, &QSpinBox::valueChanged, this, [this](int value) {
         QSettings("Acordion", "Studio").setValue("song/bpm", value);
-        if (m_timer.isActive()) m_timer.start(60000 / songBpm());
+        // An imported file follows the box too, so the tempo written here is
+        // the tempo it is heard and exported at.
+        if (m_midiPlayer && m_midiPlayer->hasSong()) applyMidiTempo();
+        else if (m_timer.isActive()) m_timer.start(60000 / songBpm());
     });
     tempoRow->addWidget(tempoLabel);
     tempoRow->addWidget(m_bpm);
@@ -700,6 +723,49 @@ QWidget *MainWindow::buildSettingsPage() {
     mv->addLayout(midiRow);
     v->addWidget(midiCard);
 
+    // Plasma has its own file dialog, a separate program, so the choice is
+    // written down here instead of being forced on every session: the built-in
+    // widget stays for the machines that do not ship kdialog.
+    Fluent::Card *files = new Fluent::Card(page);
+    QVBoxLayout *fv = new QVBoxLayout(files);
+    fv->setContentsMargins(22, 20, 22, 22);
+    fv->setSpacing(6);
+    QLabel *filesTitle = new QLabel("File dialogs", files);
+    filesTitle->setObjectName("h2");
+    QLabel *filesSub = new QLabel("Which window opens when a file is chosen.", files);
+    filesSub->setObjectName("sub");
+    fv->addWidget(filesTitle);
+    fv->addWidget(filesSub);
+    fv->addSpacing(12);
+    m_dialogBox = new QComboBox(files);
+    m_dialogBox->addItem("Automatic \u00b7 kdialog on Plasma", "auto");
+    m_dialogBox->addItem("kdialog", "kdialog");
+    m_dialogBox->addItem("Qt, built-in", "builtin");
+    m_dialogBox->setFixedWidth(250);
+    m_dialogBox->setCurrentIndex(qMax(0, m_dialogBox->findData(
+            QSettings("Acordion", "Studio").value("dialogs/tool", "auto").toString())));
+    const bool hasKdialog = !kdialogTool().isEmpty();
+    m_dialogBox->setToolTip(hasKdialog
+            ? "kdialog is the Plasma file dialog; the built-in one is the Qt widget "
+              "inside this window and never opens another program."
+            : "kdialog is not installed, so the built-in dialog is used.");
+    connect(m_dialogBox, QOverload<int>::of(&QComboBox::currentIndexChanged), this,
+            [this](int index) {
+                if (!m_dialogBox) return;
+                QSettings("Acordion", "Studio").setValue("dialogs/tool",
+                                                          m_dialogBox->itemData(index));
+            });
+    QLabel *filesHint = new QLabel(hasKdialog
+            ? "Automatic already picks kdialog on Plasma. The last folder is remembered "
+              "the same way by both."
+            : "kdialog was not found on this system, so the built-in dialog is used.", files);
+    filesHint->setObjectName("sub");
+    filesHint->setWordWrap(true);
+    fv->addWidget(m_dialogBox);
+    fv->addSpacing(6);
+    fv->addWidget(filesHint);
+    v->addWidget(files);
+
     Fluent::Card *look = new Fluent::Card(page);
     QVBoxLayout *lv = new QVBoxLayout(look);
     lv->setContentsMargins(22, 20, 22, 22);
@@ -781,6 +847,50 @@ QWidget *MainWindow::buildSettingsPage() {
     addColorRow("BASS BUTTONS", &m_bassChips, false);
     v->addWidget(highlight);
 
+    // The artwork is a photograph, not a render, so in a dark room the case
+    // swallows the keys. The slider lifts the shadows of the picture without
+    // touching the file on disk, and the exported video follows the same value.
+    Fluent::Card *light = new Fluent::Card(page);
+    QVBoxLayout *ltv = new QVBoxLayout(light);
+    ltv->setContentsMargins(22, 20, 22, 22);
+    ltv->setSpacing(6);
+    QLabel *lightTitle = new QLabel("Stage light", light);
+    lightTitle->setObjectName("h2");
+    QLabel *lightSub = new QLabel("How brightly the instrument is lit on the stage.", light);
+    lightSub->setObjectName("sub");
+    ltv->addWidget(lightTitle);
+    ltv->addWidget(lightSub);
+    ltv->addSpacing(12);
+    QHBoxLayout *lightRow = new QHBoxLayout;
+    lightRow->setSpacing(12);
+    m_lightSlider = new QSlider(Qt::Horizontal, light);
+    m_lightSlider->setRange(60, 200);
+    m_lightSlider->setSingleStep(5);
+    m_lightSlider->setPageStep(10);
+    m_lightSlider->setValue(qBound(60, QSettings("Acordion", "Studio")
+                                               .value("appearance/stageLight", 100).toInt(),
+                                    200));
+    m_lightValue = new QLabel(light);
+    m_lightValue->setObjectName("field");
+    m_lightValue->setFixedWidth(52);
+    m_lightValue->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
+    m_lightValue->setText(QString("%1%").arg(m_lightSlider->value()));
+    connect(m_lightSlider, &QSlider::valueChanged, this, [this](int value) {
+        if (m_lightValue) m_lightValue->setText(QString("%1%").arg(value));
+        QSettings("Acordion", "Studio").setValue("appearance/stageLight", value);
+        if (m_renderer) m_renderer->setInstrumentLight(value / 100.0f);
+    });
+    QLabel *lightHint = new QLabel("100% is the picture as it is; raise it when the room is "
+                                   "dark, lower it when the case glares.", light);
+    lightHint->setObjectName("sub");
+    lightHint->setWordWrap(true);
+    lightRow->addWidget(m_lightSlider, 1);
+    lightRow->addWidget(m_lightValue, 0, Qt::AlignVCenter);
+    ltv->addLayout(lightRow);
+    ltv->addSpacing(4);
+    ltv->addWidget(lightHint);
+    v->addWidget(light);
+
     v->addWidget(buildBackdropCard(page));
 
     Fluent::Card *session = new Fluent::Card(page);
@@ -850,10 +960,70 @@ void MainWindow::rememberDir(const QString &key, const QString &file) {
     QSettings("Acordion", "Studio").setValue("paths/" + key, folder);
 }
 
+bool MainWindow::useDesktopDialog() const {
+    const QString mode = QSettings("Acordion", "Studio").value("dialogs/tool", "auto").toString();
+    if (mode == "builtin") return false;
+    if (kdialogTool().isEmpty()) return false; // nothing to run, so keep the widgets
+    return mode == "kdialog" || plasmaSession();
+}
+
+QString MainWindow::desktopDialog(bool save, const QString &title, const QString &start,
+                                  const QString &patterns, bool *handled) {
+    *handled = false;
+    const QString tool = kdialogTool();
+    if (tool.isEmpty()) return QString();
+    const QStringList args{
+        "--title", title,
+        save ? "--getsavefilename" : "--getopenfilename",
+        start.isEmpty() ? QDir::homePath() : start,
+        patterns,
+    };
+    QProcess p;
+    // The wait goes through the event loop: kdialog is a window of its own, and
+    // a blocking wait would freeze the stage behind it while the user browses.
+    QEventLoop loop;
+    QObject::connect(&p, QOverload<int, QProcess::ExitStatus>::of(&QProcess::finished),
+                     &loop, &QEventLoop::quit);
+    p.start(tool, args);
+    if (!p.waitForStarted(3000)) return QString();
+    // From here the answer is the dialog's own: a cancel is an exit code, not a
+    // failure, and showing the Qt dialog behind it would ask the same thing
+    // twice.
+    *handled = true;
+    loop.exec();
+    if (p.exitStatus() != QProcess::NormalExit || p.exitCode() != 0) return QString();
+    return QString::fromLocal8Bit(p.readAllStandardOutput()).trimmed();
+}
+
+QString MainWindow::openFileDialog(const QString &title, const QString &start,
+                                   const QString &filter, const QString &patterns) {
+    if (useDesktopDialog()) {
+        bool handled = false;
+        const QString picked = desktopDialog(false, title, start, patterns, &handled);
+        if (handled) return picked;
+    }
+    // DontUseNativeDialog keeps the Qt widgets in this process: the native path
+    // is the KIO one that prints the warnings above.
+    return QFileDialog::getOpenFileName(this, title, start, filter, nullptr,
+                                        QFileDialog::DontUseNativeDialog);
+}
+
+QString MainWindow::saveFileDialog(const QString &title, const QString &start,
+                                   const QString &filter, const QString &patterns) {
+    if (useDesktopDialog()) {
+        bool handled = false;
+        const QString picked = desktopDialog(true, title, start, patterns, &handled);
+        if (handled) return picked;
+    }
+    return QFileDialog::getSaveFileName(this, title, start, filter, nullptr,
+                                        QFileDialog::DontUseNativeDialog);
+}
+
 void MainWindow::chooseBackdrop() {
     const QString start = lastDir("backdrop", QStandardPaths::PicturesLocation);
-    const QString file = QFileDialog::getOpenFileName(this, "Choose a background picture", start,
-        "Images (*.png *.jpg *.jpeg *.webp *.bmp)");
+    const QString file = openFileDialog("Choose a background picture", start,
+        "Images (*.png *.jpg *.jpeg *.webp *.bmp)",
+        "*.png *.jpg *.jpeg *.webp *.bmp|Images");
     if (file.isEmpty()) return;
     rememberDir("backdrop", file);
     const QImage photo(file);
@@ -1062,6 +1232,17 @@ int MainWindow::songBpm() const {
     return m_bpm ? m_bpm->value() : 120;
 }
 
+// A MIDI file carries its own tempo, so the box cannot replace it note by note.
+// The first tempo in the file is kept as the reference: one typed number then
+// plays the whole file faster or slower, and the export follows the same clock.
+void MainWindow::applyMidiTempo() {
+    if (!m_midiPlayer || !m_midiPlayer->hasSong()) return;
+    const int source = std::max(1, m_midiPlayer->song().tempo);
+    m_midiPlayer->setSpeed(double(songBpm()) / source);
+    if (m_midiPlayer->playing()) m_headTimer.start();
+    updateTransport();
+}
+
 void MainWindow::highlightBass(const QSet<int> &ids) {
     for (int i = 0; i < m_bassButtons.size(); ++i) {
         QPushButton *b = m_bassButtons[i];
@@ -1267,9 +1448,10 @@ void MainWindow::bassClicked(int id) {
 
 
 void MainWindow::importMidi() {
-    const QString path = QFileDialog::getOpenFileName(
-            this, "Open a MIDI file", lastDir("midi", QStandardPaths::MusicLocation),
-            "MIDI files (*.mid *.midi);;All files (*)");
+    const QString path = openFileDialog(
+            "Open a MIDI file", lastDir("midi", QStandardPaths::MusicLocation),
+            "MIDI files (*.mid *.midi);;All files (*)",
+            "*.mid *.midi|MIDI files\n*|All files");
     if (path.isEmpty()) return;
     loadMidiFile(path);
 }
@@ -1285,6 +1467,14 @@ bool MainWindow::loadMidiFile(const QString &path) {
     // However the file got here, dropped or picked, the next Open starts in the
     // folder it came from.
     rememberDir("midi", path);
+    // The file was built around its own tempo, so the box shows that number
+    // and the file starts out at exactly the speed it was written for.
+    m_midiPlayer->setSpeed(1.0);
+    if (m_bpm) {
+        const QSignalBlocker block(m_bpm);
+        m_bpm->setValue(std::clamp(m_midiPlayer->song().tempo, m_bpm->minimum(),
+                                   m_bpm->maximum()));
+    }
     m_midiPlayer->setArrange(arrangeMidi());
     refreshMidiUi();
     setStatus("MIDI \u00b7 press Play");
@@ -1581,8 +1771,9 @@ void MainWindow::exportVideo() {
     }
     const QString suggested =
             QDir(lastDir("export", QStandardPaths::MoviesLocation)).filePath("accordion.mp4");
-    QString out = QFileDialog::getSaveFileName(this, "Export video", suggested,
-                                               "MP4 video (*.mp4);;WebM video (*.webm)");
+    QString out = saveFileDialog("Export video", suggested,
+                                 "MP4 video (*.mp4);;WebM video (*.webm)",
+                                 "*.mp4|MP4 video\n*.webm|WebM video");
     if (out.isEmpty()) return;
     if (!QFileInfo(out).suffix().size()) out += ".mp4";
     rememberDir("export", out);
@@ -2012,6 +2203,8 @@ bool MainWindow::exportToFile(const QString &out, double start, double end) {
     }
     exporter.setKeyHighlight(m_renderer->keyHighlight());
     exporter.setBassHighlight(m_renderer->bassHighlight());
+    // The video is the stage, so it is lit the way the window is lit.
+    exporter.setInstrumentLight(m_renderer->instrumentLight());
     // The video is the stage, so it gets the same photo and the same framing
     // the user picked in the editor.
     exporter.setBackdrop(m_renderer->backdrop());

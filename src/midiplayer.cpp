@@ -34,6 +34,22 @@ void MidiPlayer::setArrange(bool on) {
     seek(std::min(was, duration()));
 }
 
+// The schedule holds the speed, so the file has to be walked again: the second
+// the transport was at is a musical one, kept across the change, otherwise a
+// faster tempo would jump the playhead to the wrong bar.
+void MidiPlayer::setSpeed(double value) {
+    const double wanted = std::clamp(value, 0.25, 8.0);
+    const double old = std::clamp(speed, 0.25, 8.0);
+    if (qFuzzyCompare(wanted, old)) return;
+    const double musical = position() * old;
+    const bool wasPlaying = playing();
+    speed = wanted;
+    rebuild();
+    if (m_actions.isEmpty()) return;
+    seek(std::min(musical / wanted, duration()));
+    if (wasPlaying) play();
+}
+
 // Works out the two hands of the loaded file: exactly as written, or arranged
 // for the accordion when the player asked for that in the settings.
 void MidiPlayer::rebuild() {

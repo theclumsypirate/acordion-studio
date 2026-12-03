@@ -2,8 +2,7 @@
 # accordion artwork, the Stradella sound font, FluidSynth and ffmpeg all travel
 # inside it, so the file opens on a fresh machine with nothing installed.
 #
-# Left out on purpose: the Blender models (*.glb), the optional MS Basic set
-# (*.sf3) and every command line tool.
+# Left out on purpose: the Blender models (*.glb) and every command line tool.
 name: AppImage
 
 on:
@@ -73,6 +72,15 @@ jobs:
           tar -xf ffmpeg.tar.xz
           install -m 0755 ffmpeg-*-amd64-static/ffmpeg ffmpeg
 
+      - name: Fetch the General MIDI soundfont
+        run: |
+          # "Accordion MS" is program 21 of the General MIDI set. The local MS
+          # Basic file is 51 MB and stays out of the repository, so the release
+          # takes the General MIDI font MuseScore publishes under the same role.
+          wget -q -O 'assets/MS Basic.sf3' \
+            https://ftp.osuosl.org/pub/musescore/soundfont/MuseScore_General/MuseScore_General.sf3
+          test -s 'assets/MS Basic.sf3'
+
       - name: Download AppImage tools
         run: |
           wget -q -O linuxdeploy.AppImage \
@@ -88,10 +96,9 @@ jobs:
                    AppDir/usr/share/icons/hicolor/512x512/apps
           install -m 0755 build/acordion-qt AppDir/usr/bin/
           install -m 0755 ffmpeg AppDir/usr/bin/
-          # Artwork, maps and the sound font the app opens at start up. The
-          # Blender models and the optional MS Basic set are not shipped.
-          rsync -a --exclude '*.glb' --exclude '*.sf3' --exclude '*.desktop' \
-            assets/ AppDir/assets/
+          # Artwork, maps and both sound fonts. The Blender models are left
+          # out: only the closed accordion is compiled in.
+          rsync -a --exclude '*.glb' --exclude '*.desktop' assets/ AppDir/assets/
           install -m 0644 splash_screen.jpg icon.jpg LICENSE AppDir/
           convert icon.jpg -resize 512x512 \
             AppDir/usr/share/icons/hicolor/512x512/apps/acordion-studio.png
@@ -172,6 +179,8 @@ jobs:
           fi
           # The artwork and the sounds are opened relative to the mount point.
           test -f squashfs-root/assets/stradella_extended.sf2
+          # "Accordion MS" greys out without the General MIDI set.
+          test -s 'squashfs-root/assets/MS Basic.sf3'
           test -f squashfs-root/assets/accordion_front.png
           test -f squashfs-root/assets/acordion_transparent.png
           test -f squashfs-root/splash_screen.jpg
@@ -180,7 +189,6 @@ jobs:
           test -x squashfs-root/usr/bin/ffmpeg
           # Nothing that was left out may sneak back in.
           ! find squashfs-root -name '*.glb' | grep -q .
-          ! find squashfs-root -name '*.sf3' | grep -q .
           ! find squashfs-root -name 'acordion-capture' -o -name 'acordion-cli-fast' | grep -q .
 
       - name: Create tag
