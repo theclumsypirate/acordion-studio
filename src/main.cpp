@@ -2,6 +2,7 @@
 #include <QApplication>
 #include <QCommandLineParser>
 #include <QFile>
+#include <QFileInfo>
 #include <QDir>
 #include <QTemporaryDir>
 #include <QProcess>
@@ -30,8 +31,40 @@ static QString readText(const QString &path) {
     return QTextStream(&f).readAll();
 }
 
+// An AppImage mounts the app in a fresh folder on every run and starts it through
+// the AppRun link in that folder. The artwork and the sounds are read from the
+// working directory, and ffmpeg sits next to the binary, so both have to follow
+// the mount instead of the folder the user happened to launch from.
+static void followInstallLayout(char *argv0) {
+    QString exe = QFileInfo(QStringLiteral("/proc/self/exe")).canonicalFilePath();
+    if (exe.isEmpty()) exe = QCoreApplication::applicationFilePath();
+    const QString binDir = QFileInfo(exe).absolutePath();
+
+    // A relative asset folder means an installed build: look for it where the
+    // launch came from, then one level above the binary, then give up.
+    if (!QDir::isAbsolutePath(ASSET_DIR) && !QDir(ASSET_DIR).exists()) {
+        const QString candidates[] = {
+            QFileInfo(QString::fromLocal8Bit(argv0)).absolutePath(),
+            QFileInfo(binDir).absolutePath() + "/..",
+        };
+        for (const QString &candidate : candidates) {
+            if (QDir(candidate + "/" + ASSET_DIR).exists()) {
+                QDir::setCurrent(candidate);
+                break;
+            }
+        }
+    }
+
+    if (QFileInfo::exists(binDir + "/ffmpeg")) {
+        QByteArray path = qgetenv("PATH");
+        if (!path.isEmpty() && !path.startsWith(':')) path.prepend(':');
+        qputenv("PATH", binDir.toLocal8Bit() + path);
+    }
+}
+
 int main(int argc, char *argv[]) {
     QCoreApplication::setApplicationName("Acordion Studio");
+    followInstallLayout(argv[0]);
 
     // Headless export: runs the same encoder path as the Export button, so it
     // can be checked from a terminal without capturing the GUI.

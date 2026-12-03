@@ -142,21 +142,6 @@ jobs:
           test -x AppDir/usr/bin/ffmpeg
           test -n "$(find AppDir/usr/lib -name 'libfluidsynth.so.3' -print -quit)"
 
-      - name: Write the launcher
-        run: |
-          cat > AppDir/AppRun <<'EOF'
-          #!/bin/sh
-          # The app looks for its artwork and sounds next to the working
-          # directory, and an AppImage mounts somewhere new on every run.
-          HERE="$(dirname "$(readlink -f "$0")")"
-          cd "$HERE" || exit 1
-          # ffmpeg, which draws the exported video, rides next to the app and is
-          # started by name, so it has to be first on the path.
-          PATH="$HERE/usr/bin:$PATH"
-          export PATH
-          exec "$HERE/usr/bin/acordion-qt" "$@"
-          EOF
-          chmod +x AppDir/AppRun
       - name: Pack the AppImage
         env:
           LDAI_OUTPUT: Acordion-Studio-x86_64.AppImage
@@ -176,14 +161,27 @@ jobs:
         run: |
           set -e
           "./Acordion-Studio-v${VERSION}-x86_64.AppImage" --appimage-extract > /dev/null
+          # The launcher is a link to the binary; if the binary is not an ELF the
+          # file opens with "not found" instead of the window.
+          test -L squashfs-root/AppRun || test -x squashfs-root/AppRun
+          file squashfs-root/usr/bin/acordion-qt | grep -q 'ELF .* executable'
           if LD_LIBRARY_PATH="$PWD/squashfs-root/usr/lib" \
                ldd squashfs-root/usr/bin/acordion-qt | grep -q 'not found'; then
             echo "The AppImage is missing libraries" >&2
             exit 1
           fi
+          # The artwork and the sounds are opened relative to the mount point.
           test -f squashfs-root/assets/stradella_extended.sf2
+          test -f squashfs-root/assets/accordion_front.png
+          test -f squashfs-root/assets/acordion_transparent.png
+          test -f squashfs-root/splash_screen.jpg
+          test -f squashfs-root/icon.jpg
+          # ffmpeg draws the export and is started by name from the binary folder.
           test -x squashfs-root/usr/bin/ffmpeg
+          # Nothing that was left out may sneak back in.
           ! find squashfs-root -name '*.glb' | grep -q .
+          ! find squashfs-root -name '*.sf3' | grep -q .
+          ! find squashfs-root -name 'acordion-capture' -o -name 'acordion-cli-fast' | grep -q .
 
       - name: Create tag
         if: ${{ inputs.tag != '' }}
