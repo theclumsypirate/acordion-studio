@@ -62,8 +62,9 @@ Under **Appearance → Sound presets**, you can choose between two right-hand pr
 * **Accordion MS** (MS Basic — font 1, bank 0, program 21)
 * **Stradella** (font 0, bank 0, program 1)
 
-Both ship inside the AppImage. A build from source needs `assets/MS Basic.sf3`
-copied in by hand, as `docs/sounds.md` explains.
+Both ship inside the AppImage. A build from source needs the file from Git LFS
+(`third_party/accordion-model/MS Basic.sf3`) copied into `assets/`, as
+`docs/sounds.md` explains.
 
 
 ## License

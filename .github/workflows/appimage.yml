@@ -23,6 +23,9 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          # The General MIDI sound font is 51 MB and lives in Git LFS.
+          lfs: true
 
       - name: Resolve version
         env:
@@ -72,15 +75,6 @@ jobs:
           tar -xf ffmpeg.tar.xz
           install -m 0755 ffmpeg-*-amd64-static/ffmpeg ffmpeg
 
-      - name: Fetch the General MIDI soundfont
-        run: |
-          # "Accordion MS" is program 21 of the General MIDI set. The local MS
-          # Basic file is 51 MB and stays out of the repository, so the release
-          # takes the General MIDI font MuseScore publishes under the same role.
-          wget -q -O 'assets/MS Basic.sf3' \
-            https://ftp.osuosl.org/pub/musescore/soundfont/MuseScore_General/MuseScore_General.sf3
-          test -s 'assets/MS Basic.sf3'
-
       - name: Download AppImage tools
         run: |
           wget -q -O linuxdeploy.AppImage \
@@ -99,6 +93,10 @@ jobs:
           # Artwork, maps and both sound fonts. The Blender models are left
           # out: only the closed accordion is compiled in.
           rsync -a --exclude '*.glb' --exclude '*.desktop' assets/ AppDir/assets/
+          # "Accordion MS" is program 21 of the General MIDI set and the file is
+          # kept in Git LFS, so it is not part of the assets folder above.
+          install -m 0644 'third_party/accordion-model/MS Basic.sf3' \
+            'AppDir/assets/MS Basic.sf3'
           install -m 0644 splash_screen.jpg icon.jpg LICENSE AppDir/
           convert icon.jpg -resize 512x512 \
             AppDir/usr/share/icons/hicolor/512x512/apps/acordion-studio.png

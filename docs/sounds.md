@@ -26,13 +26,14 @@ The full General MIDI bank of MuseScore's `MS Basic.sf3`. The melody hand uses
 bank 0, program 21 (*Accordion*), shown as *Accordion MS* in the settings page.
 The left hand keeps the Stradella bass, so only the melody changes.
 
-The file is **not** published with the repository: it is 51 MB and is
-git-ignored (`*.sf3`). The release AppImage fetches the General MIDI set while
-it is built and ships it under this name, so *Accordion MS* is there out of the
-box. A local build still has to copy it next to the other assets:
+The file is 51 MB, so it is kept in Git LFS at
+`third_party/accordion-model/MS Basic.sf3` and copied into the AppImage while
+it is built: *Accordion MS* is there out of the box. A local build still has to
+put it next to the other assets, which needs `git lfs` pulled once:
 
 ```bash
-cp '/path/to/MS Basic.sf3' assets/
+git lfs pull
+cp 'third_party/accordion-model/MS Basic.sf3' assets/
 ```
 
 When the file is missing the option is unavailable, and the app falls back to
