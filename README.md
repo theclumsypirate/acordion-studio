@@ -21,7 +21,7 @@ Stradella buttons and keeps its own rhythm.
   <table>
     <tr>
       <td align="center" style="border: none; font-size: 1.5em; font-weight: bold;">
-        Watch it on
+        Watch the demo on
       </td>
       <td align="center" style="border: none;">
         <a href="https://youtu.be/KHauhS7-ZN8" target="_blank">
