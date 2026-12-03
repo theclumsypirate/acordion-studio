@@ -26,9 +26,15 @@ shows a range bar over the whole file:
 * a selection is never shorter than half a second, which is what the encoder
   needs to write a frame
 
-The audio is rendered whole and then cut down to the picked span, so the sound
-and the picture always cover the same seconds. The range is not remembered
-between exports: each one starts on the whole file.
+The typed song is rendered whole and then cut down to the picked span. A MIDI
+file is rendered straight into the span instead: the renderer walks the notes
+it needs and stops at the last second of the clip, so a two second export no
+longer spends a minute of CPU on a long song and the preview cannot drift away
+from the picture. Either way the sound and the picture cover the same seconds.
+The range is not remembered between exports: each one starts on the whole file.
+
+Both sources follow the tempo box: a MIDI file keeps its own tempo as the
+reference and the number in the box is the speed the file plays and exports at.
 
 ## Requirements
 
@@ -53,8 +59,14 @@ alone.
 
 ```bash
 ./acordion-qt --export song.mp4 --song song.txt --bpm 120 [--sound msbasic]
+./acordion-qt --export clip.mp4 --midi song.mid --bpm 150 [--export-from 12 --export-seconds 8]
 ```
 
 `--song` takes a file with the `Melody:` / `Bass:` lines (see
-[song-format.md](song-format.md)). The command runs the same encoder path as
-the Export button and exits with a non-zero status when the export fails.
+[song-format.md](song-format.md)); `--midi` takes a MIDI file instead, and the
+two are not mixed. `--bpm` is the tempo the export runs at, also for a MIDI
+file: the box shows its own tempo when it is loaded, and the number passed
+here is applied afterwards. `--export-from` and `--export-seconds` pick the
+span, which is also the way a short test clip is rendered without waiting for
+the whole song. The command runs the same encoder path as the Export button
+and exits with a non-zero status when the export fails.

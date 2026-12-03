@@ -77,8 +77,12 @@ int main(int argc, char *argv[]) {
 
     // Headless export: runs the same encoder path as the Export button, so it
     // can be checked from a terminal without capturing the GUI.
-    QString exportOut, songFile, exportSound, exportStyle;
+    QString exportOut, songFile, exportSound, exportStyle, exportMidi;
     int exportBpm = 120;
+    // The headless render is also the test path, and a long clip heats the CPU
+    // for minutes, so the span is picked explicitly instead of always taking
+    // the whole song.
+    double exportFrom = 0.0, exportSeconds = -1.0;
     bool listPresets = false;
     for (int i = 1; i < argc; ++i) {
         const QString a = argv[i];
@@ -86,6 +90,9 @@ int main(int argc, char *argv[]) {
         else if (a == "--song" && i + 1 < argc) songFile = argv[++i];
         else if (a == "--bpm" && i + 1 < argc) exportBpm = QString(argv[++i]).toInt();
         else if (a == "--sound" && i + 1 < argc) exportSound = argv[++i];
+        else if (a == "--midi" && i + 1 < argc) exportMidi = argv[++i];
+        else if (a == "--export-from" && i + 1 < argc) exportFrom = QString(argv[++i]).toDouble();
+        else if (a == "--export-seconds" && i + 1 < argc) exportSeconds = QString(argv[++i]).toDouble();
         // "--style" is taken by Qt's own QApplication option, so the bass style
         // has its own name; the old spelling is still accepted.
         else if ((a == "--bass-style" || a == "--style") && i + 1 < argc) exportStyle = argv[++i];
@@ -146,8 +153,16 @@ int main(int argc, char *argv[]) {
             }
             w.setBassStyle(static_cast<Theory::BassStyle>(style));
         }
+        // A MIDI file carries its own timeline and loading it puts its own
+        // tempo in the box, so the tempo asked on the command line is set
+        // afterwards; that is the speed the export runs at.
+        if (!exportMidi.isEmpty() && !w.loadMidiFile(exportMidi)) {
+            qWarning() << "cannot load MIDI file:" << exportMidi;
+            return 2;
+        }
         w.setSong(melody, bass, exportBpm);
-        return w.exportToFile(exportOut) ? 0 : 1;
+        const double end = exportSeconds > 0.0 ? exportFrom + exportSeconds : -1.0;
+        return w.exportToFile(exportOut, exportFrom, end) ? 0 : 1;
     }
 
     bool cli = false;

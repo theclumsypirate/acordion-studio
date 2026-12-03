@@ -78,10 +78,14 @@ public:
     // Same pairing the stage uses for a MIDI file: everything right of the
     // split point keeps its written pitch, every left-hand hit becomes the
     // Stradella button the chart shows. "buttons" holds a "kind/root" name per
-    // hit, "-" for a hit that has no button.
+    // hit, "-" for a hit that has no button. "speed" squeezes or stretches the
+    // file the way the tempo box does live, and the clip is cut to the asked
+    // span (seconds <= 0 means the whole file) instead of rendering every note
+    // of a long song to throw most of it away.
     bool renderMidiSong(const Midi::Song &song, const QVector<Midi::BassHit> &left,
                         const QStringList &buttons, const QString &wavPath,
-                        std::atomic<bool> *cancel = nullptr);
+                        std::atomic<bool> *cancel = nullptr, double speed = 1.0,
+                        double startSeconds = 0.0, double seconds = -1.0);
 
 private:
     void releaseAudio();

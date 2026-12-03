@@ -539,7 +539,8 @@ void AudioEngine::allOff() {
 // schedule instead of being quantized to a beat grid.
 bool AudioEngine::renderMidiSong(const Midi::Song &song, const QVector<Midi::BassHit> &left,
                                  const QStringList &buttons, const QString &wavPath,
-                                 std::atomic<bool> *cancel) {
+                                 std::atomic<bool> *cancel, double speed,
+                                 double startSeconds, double seconds) {
     if (m_initializing || !m_synth || !m_api) return false;
     const bool wasLive = m_stream != nullptr;
     if (wasLive) stopLive();
@@ -551,30 +552,50 @@ bool AudioEngine::renderMidiSong(const Midi::Song &song, const QVector<Midi::Bas
     allOff();
     const int rate = 44100;
     const double tailSeconds = 2.0;
+    // The span is picked on the playback clock, the same one the picture uses,
+    // so a note keeps the length the file gives it after the tempo has squeezed
+    // it. Without the factor the clip runs at the file's own tempo while the
+    // frames follow the number in the box, and the sound drifts away from the
+    // stage instead of matching it.
+    const double factor = std::clamp(speed, 0.25, 8.0);
+    const double from = std::max(0.0, startSeconds);
+    const long long limit = seconds > 0.0 ? (long long)(seconds * rate) : -1;
+    // The clip starts at its own first frame: a note already held when it
+    // begins still sounds, and one that was over before it is dropped instead
+    // of being clamped onto frame zero, where its release would arrive first
+    // and leave the key ringing through the whole file.
+    auto played = [factor, from](double sourceSeconds) { return sourceSeconds / factor - from; };
+    auto frameAt = [rate](double seconds) { return (long long)(std::max(0.0, seconds) * rate); };
     QVector<SchedEvent> events;
     events.reserve(song.notes.size() * 2 + left.size() * 2);
-    auto frame = [rate](double seconds) { return (long long)(std::max(0.0, seconds) * rate); };
     for (const Midi::Note &n : song.notes) {
         if (n.pitch < song.splitPoint) continue;
         int key = n.pitch;
         if (melodyUsesStradellaTuning()) key = melodyKeyFor(key);
         if (key < 0 || key > 127) continue;
-        const int vel = std::clamp(n.velocity, 1, 127);
-        events.append({frame(n.start), 0, key, vel, true});
+        const double at = played(n.start);
+        const double end = played(n.end);
+        if (end <= 0.0) continue;
         // A note shorter than a frame still needs a release after its attack,
         // otherwise it would ring until the file ends.
-        const long long on = frame(n.start);
-        const long long off = std::max(on + 1, frame(n.end));
-        events.append({off, 0, key, 0, false});
+        const long long on = frameAt(at);
+        if (limit >= 0 && on >= limit) continue;
+        const int vel = std::clamp(n.velocity, 1, 127);
+        events.append({on, 0, key, vel, true});
+        events.append({std::max(on + 1, frameAt(end)), 0, key, 0, false});
     }
     for (int i = 0; i < left.size(); ++i) {
         const Midi::BassHit &hit = left[i];
         if (i >= buttons.size() || buttons[i] == "-") continue;
         const QStringList parts = buttons[i].split('/');
         if (parts.size() != 2) continue;
+        const double at = played(hit.start);
+        const double end = played(hit.end);
+        if (end <= 0.0) continue;
+        const long long on = frameAt(at);
+        if (limit >= 0 && on >= limit) continue;
         const int vel = std::clamp(hit.velocity, 1, 127);
-        const long long on = frame(hit.start);
-        const long long off = std::max(on + 1, frame(hit.end));
+        const long long off = std::max(on + 1, frameAt(end));
         if (!bassUsesRows()) {
             // A general MIDI preset has no Stradella rows: sound the notes.
             QVector<int> notes;
@@ -603,6 +624,9 @@ bool AudioEngine::renderMidiSong(const Midi::Song &song, const QVector<Midi::Bas
         return int(a.on) < int(b.on);
     });
     long long total = (events.isEmpty() ? 0 : events.last().frame) + (long long)(tailSeconds * rate);
+    // The tail belongs to the whole file; a cut clip stops on the second the
+    // sheet asked for, so the sound and the picture end together.
+    if (limit > 0) total = std::min(total, limit);
     if (total <= 0) total = rate;
     QFile f(wavPath);
     if (!f.open(QIODevice::WriteOnly)) return false;

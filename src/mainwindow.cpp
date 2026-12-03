@@ -1549,6 +1549,9 @@ bool MainWindow::loadMidiFile(const QString &path) {
     m_midiPlayer->setArrange(arrangeMidi());
     refreshMidiUi();
     setStatus("MIDI \u00b7 press Play");
+    // Whatever is left in the tempo box is the speed the file is wanted at, and
+    // two ways of loading a file must not end up at two different speeds.
+    applyMidiTempo();
     return true;
 }
 
@@ -2096,10 +2099,13 @@ bool MainWindow::setSound(const QString &key) {
     melody.font = ms ? 1 : 0;
     melody.bank = 0;
     melody.program = ms ? 21 : 1;
+    // The left hand always keeps the Stradella bass rows, whichever accordion
+    // the melody hand plays: a General MIDI preset has no rows, so its chords
+    // would stack under the melody and sound like a second arrangement.
     SoundPreset bass;
-    bass.font = ms ? 1 : 0;
+    bass.font = 0;
     bass.bank = 0;
-    bass.program = ms ? 21 : 0;
+    bass.program = 0;
     QString error;
     if (!applyPreset(true, melody, &error) || !applyPreset(false, bass, &error)) {
         setStatus("Audio: " + error, QColor(0xF5A524));
@@ -2227,13 +2233,18 @@ bool MainWindow::exportToFile(const QString &out, double start, double end) {
     bool audioOk = false;
     std::thread audioThread([this, &audioDone, &cancelled, &audioOk, bpm, &tmp, midi, from, duration]() {
         const QString wav = tmp.path() + "/audio.wav";
+        // A MIDI file is rendered straight into the picked span and on the
+        // playback clock: the tempo the user typed squeezes the notes exactly
+        // as it does live, and a two second clip no longer renders the song.
         const bool rendered = midi
                 ? m_audio.renderMidiSong(m_midiPlayer->song(), m_midiPlayer->leftHand(),
-                                         m_midiPlayer->leftButtons(), wav, &cancelled)
+                                         m_midiPlayer->leftButtons(), wav, &cancelled,
+                                         m_midiPlayer->speed, from, duration)
                 : m_audio.renderSong(m_song, bpm, wav, 2.0, m_bassStyle, &cancelled);
-        // The sound is rendered whole and then cut down to the picked span, so
-        // the picture and the audio always cover the same seconds.
-        audioOk = rendered && trimWavFile(wav, from, duration);
+        // A typed song is rendered whole and then cut down to the picked span,
+        // so the picture and the audio always cover the same seconds; the MIDI
+        // render already starts on the first frame of the clip.
+        audioOk = rendered && trimWavFile(wav, midi ? 0.0 : from, duration);
         audioDone = true;
     });
     while (!audioDone) {
