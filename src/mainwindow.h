@@ -18,6 +18,7 @@
 class QStackedWidget;
 class QComboBox;
 class QSlider;
+class QLineEdit;
 class QPropertyAnimation;
 
 class MainWindow : public QMainWindow {
@@ -209,6 +210,8 @@ private:
     // Plasma has its own file dialog, kdialog, and it is the only one that looks
     // like the desktop; the Qt widgets stay for the sessions that have it not.
     bool useDesktopDialog() const;
+    // What the user typed for a dialog tool of their own, empty when none.
+    QString dialogCommand() const;
     QString desktopDialog(bool save, const QString &title, const QString &start,
                           const QString &patterns, bool *handled);
     QString openFileDialog(const QString &title, const QString &start, const QString &filter,
@@ -217,4 +220,5 @@ private:
                            const QString &patterns);
     // Only the settings page owns one, so the check may outlive a rebuild.
     QComboBox *m_dialogBox = nullptr;
+    QLineEdit *m_dialogCommand = nullptr;
 };

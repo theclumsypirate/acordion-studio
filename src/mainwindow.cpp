@@ -9,6 +9,7 @@
 #include <QFileDialog>
 #include <QComboBox>
 #include <QSlider>
+#include <QLineEdit>
 #include <QSignalBlocker>
 #include <QFileInfo>
 #include <QProcess>
@@ -63,6 +64,18 @@ static bool plasmaSession() {
 
 static QString kdialogTool() {
     return QStandardPaths::findExecutable(QStringLiteral("kdialog"));
+}
+
+// Single quotes keep the shell out of the value; the only character they cannot
+// hold is the quote itself, so it is closed, escaped and opened again.
+static QString shellQuote(const QString &text) {
+    QString quoted = text;
+    quoted.replace(QLatin1Char('\''), QLatin1String("'\\''"));
+    return QLatin1Char('\'') + quoted + QLatin1Char('\'');
+}
+
+QString MainWindow::dialogCommand() const {
+    return QSettings("Acordion", "Studio").value("dialogs/custom").toString().trimmed();
 }
 
 // Minutes and seconds, the way every player shows a length.
@@ -741,6 +754,7 @@ QWidget *MainWindow::buildSettingsPage() {
     m_dialogBox->addItem("Automatic \u00b7 kdialog on Plasma", "auto");
     m_dialogBox->addItem("kdialog", "kdialog");
     m_dialogBox->addItem("Qt, built-in", "builtin");
+    m_dialogBox->addItem("Custom command", "custom");
     m_dialogBox->setFixedWidth(250);
     m_dialogBox->setCurrentIndex(qMax(0, m_dialogBox->findData(
             QSettings("Acordion", "Studio").value("dialogs/tool", "auto").toString())));
@@ -749,19 +763,43 @@ QWidget *MainWindow::buildSettingsPage() {
             ? "kdialog is the Plasma file dialog; the built-in one is the Qt widget "
               "inside this window and never opens another program."
             : "kdialog is not installed, so the built-in dialog is used.");
+    // Any other picker that prints the chosen path works here: zenity, yad, a
+    // wrapper around nautilus, a portal helper. The placeholders keep the
+    // command from having to guess the folder, the title or the filter.
+    m_dialogCommand = new QLineEdit(files);
+    m_dialogCommand->setText(QSettings("Acordion", "Studio").value("dialogs/custom").toString());
+    m_dialogCommand->setPlaceholderText(
+            "zenity --file-selection --title={title} --filename={file}");
+    m_dialogCommand->setClearButtonEnabled(true);
+    m_dialogCommand->setEnabled(m_dialogBox->currentData().toString() == "custom");
+    m_dialogCommand->setToolTip(
+            "The command prints the chosen path on its output. {title}, {mode} "
+            "(open or save), {dir}, {name}, {file} and {filter} are filled in first.");
+    connect(m_dialogCommand, &QLineEdit::textChanged, this, [](const QString &text) {
+        QSettings("Acordion", "Studio").setValue("dialogs/custom", text.trimmed());
+    });
     connect(m_dialogBox, QOverload<int>::of(&QComboBox::currentIndexChanged), this,
             [this](int index) {
                 if (!m_dialogBox) return;
-                QSettings("Acordion", "Studio").setValue("dialogs/tool",
-                                                          m_dialogBox->itemData(index));
+                const QString mode = m_dialogBox->itemData(index).toString();
+                QSettings("Acordion", "Studio").setValue("dialogs/tool", mode);
+                if (m_dialogCommand) m_dialogCommand->setEnabled(mode == "custom");
             });
     QLabel *filesHint = new QLabel(hasKdialog
             ? "Automatic already picks kdialog on Plasma. The last folder is remembered "
-              "the same way by both."
-            : "kdialog was not found on this system, so the built-in dialog is used.", files);
+              "the same way by all of them. A custom command runs through the shell and "
+              "prints the chosen path; {dir}, {name} and {file} are the folder, the file "
+              "name and the full path it starts on, {mode} is open or save, {filter} is "
+              "the file pattern."
+            : "kdialog was not found on this system, so the built-in dialog is used. A "
+              "custom command runs through the shell and prints the chosen path; {dir}, "
+              "{name} and {file} are the folder, the file name and the full path it "
+              "starts on, {mode} is open or save, {filter} is the file pattern.", files);
     filesHint->setObjectName("sub");
     filesHint->setWordWrap(true);
     fv->addWidget(m_dialogBox);
+    fv->addSpacing(8);
+    fv->addWidget(m_dialogCommand);
     fv->addSpacing(6);
     fv->addWidget(filesHint);
     v->addWidget(files);
@@ -963,6 +1001,8 @@ void MainWindow::rememberDir(const QString &key, const QString &file) {
 bool MainWindow::useDesktopDialog() const {
     const QString mode = QSettings("Acordion", "Studio").value("dialogs/tool", "auto").toString();
     if (mode == "builtin") return false;
+    // A custom command with nothing typed in it is no command at all.
+    if (mode == "custom") return !dialogCommand().isEmpty();
     if (kdialogTool().isEmpty()) return false; // nothing to run, so keep the widgets
     return mode == "kdialog" || plasmaSession();
 }
@@ -970,29 +1010,60 @@ bool MainWindow::useDesktopDialog() const {
 QString MainWindow::desktopDialog(bool save, const QString &title, const QString &start,
                                   const QString &patterns, bool *handled) {
     *handled = false;
-    const QString tool = kdialogTool();
-    if (tool.isEmpty()) return QString();
-    const QStringList args{
-        "--title", title,
-        save ? "--getsavefilename" : "--getopenfilename",
-        start.isEmpty() ? QDir::homePath() : start,
-        patterns,
-    };
+    const QString folder = start.isEmpty() ? QDir::homePath() : start;
+    const QString mode = QSettings("Acordion", "Studio").value("dialogs/tool", "auto").toString();
+    QString program;
+    QStringList args;
+    if (mode == "custom") {
+        // The command is the user's own; the values are quoted so a folder with
+        // a space or a quote in it reaches it exactly as it was typed.
+        QString command = dialogCommand();
+        if (command.isEmpty()) return QString();
+        command.replace("{title}", shellQuote(title));
+        command.replace("{mode}", save ? "save" : "open");
+        command.replace("{dir}", shellQuote(QFileInfo(folder).absolutePath()));
+        command.replace("{name}", shellQuote(QFileInfo(folder).fileName()));
+        command.replace("{file}", shellQuote(folder));
+        command.replace("{filter}", shellQuote(patterns));
+        program = QStringLiteral("/bin/sh");
+        args << "-c" << command;
+    } else {
+        program = kdialogTool();
+        if (program.isEmpty()) return QString();
+        args << "--title" << title
+             << (save ? "--getsavefilename" : "--getopenfilename")
+             << folder << patterns;
+    }
     QProcess p;
     // The wait goes through the event loop: kdialog is a window of its own, and
     // a blocking wait would freeze the stage behind it while the user browses.
     QEventLoop loop;
     QObject::connect(&p, QOverload<int, QProcess::ExitStatus>::of(&QProcess::finished),
                      &loop, &QEventLoop::quit);
-    p.start(tool, args);
+    p.start(program, args);
     if (!p.waitForStarted(3000)) return QString();
     // From here the answer is the dialog's own: a cancel is an exit code, not a
     // failure, and showing the Qt dialog behind it would ask the same thing
     // twice.
     *handled = true;
     loop.exec();
+    // 127 is the shell saying it could not find the program: that is a typo in
+    // the command, so the built-in dialog opens instead of nothing happening.
+    if (p.exitStatus() == QProcess::NormalExit && p.exitCode() == 127) {
+        *handled = false;
+        return QString();
+    }
     if (p.exitStatus() != QProcess::NormalExit || p.exitCode() != 0) return QString();
-    return QString::fromLocal8Bit(p.readAllStandardOutput()).trimmed();
+    // A tool may print more than the path, so the first line that names a real
+    // file wins; a save names a file that does not exist yet.
+    const QStringList lines = QString::fromLocal8Bit(p.readAllStandardOutput())
+                                  .split(QLatin1Char('\n'), Qt::SkipEmptyParts);
+    for (const QString &line : lines) {
+        const QString picked = line.trimmed();
+        if (picked.isEmpty()) continue;
+        if (save || QFileInfo::exists(picked)) return picked;
+    }
+    return QString();
 }
 
 QString MainWindow::openFileDialog(const QString &title, const QString &start,
